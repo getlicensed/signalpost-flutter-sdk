@@ -43,7 +43,7 @@ A send (`POST /v1/notifications`) maps to the device payload as follows. With `a
 
 Every visible push, one with a `title` or `body`, carries `aps.mutable-content: 1`, both from the APNs provider and in FCM's `apns` block. The SDK's Notification Service Extension then runs for every visible push: it posts the received receipt, attaches the image, adds the buttons and applies a badge increment.
 
-With neither `title` nor `body`, the push is silent: APNs gets `apns-push-type: background` and no `mutable-content`, because iOS never runs the extension for a silent push, and FCM gets a data-only message. An image or badge increment on a silent push has no effect on iOS.
+With neither `title` nor `body`, the push is silent: APNs gets `apns-push-type: background` and no `mutable-content`, because iOS never runs the extension for a silent push, and FCM gets a data-only message. An image on a silent push has no effect on iOS, and the API refuses `ios.badge_type: increase` on a silent push with 422.
 
 The SDK registers iOS devices with provider `apns` (the raw APNs token as lowercase hex) and Android devices with provider `fcm`.
 
