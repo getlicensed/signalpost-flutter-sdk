@@ -45,6 +45,8 @@ mutant $T '_sent.removeWhere((_, at) => now.difference(at) >= window);' '' test/
 mutant $P "title: _string(alertMap['title'])," "title: _string(alertMap['subtitle'])," test/payload_test.dart 'parses the APNs payload the Go provider renders'
 mutant $P "collapseId: _string(payload['collapseKey'])," "collapseId: null," test/payload_test.dart 'parses the FCM message the Go provider renders'
 mutant $P '..removeWhere((k, _) => ReservedKeys.all.contains(k));' ';' test/payload_test.dart 'parses the APNs payload the Go provider renders'
+mutant $P $'    largeIcon,\n' '' test/payload_test.dart 'parses the data-only message the Go FCM provider renders in sdk mode'
+mutant $P $'    badgeIncrement,\n' '' test/payload_test.dart 'parses the badge increment push the Go APNs provider renders'
 mutant $A "on Exception catch (e) {
       return ApiRetry('network: \${e.runtimeType}');" "on Exception catch (e) {
       return ApiRejected(0, '\$e');" test/engine_test.dart 'works offline: retries with backoff and flushes in order when back online'

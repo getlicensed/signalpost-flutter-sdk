@@ -4,6 +4,7 @@
 - Native code posts `POST /v1/events/received` once per push: the Android messaging service and the iOS Notification Service Extension, plus the iOS plugin for pushes it sees. iOS needs an App Group shared by Runner and the extension (new file `SignalpostReceipts.swift`).
 - Android draws data-only pushes (`android_delivery: sdk`) with a large icon, lock screen visibility, button icons, and a group summary from `signalpost_group_message`.
 - iOS buttons show SF Symbol icons on iOS 15 and later.
+- The iOS Notification Service Extension applies `ios.badge_type: increase` from `signalpost_badge_increment`, keeping a badge count in the App Group; `clearAll` resets it. The server now sets `mutable-content` on every visible push, so the extension runs, and posts the received receipt, for plain-text pushes too.
 - `NotificationButton.icon`, and the new data keys are reserved, so they stay out of `additionalData`.
 
 ## 0.1.0
