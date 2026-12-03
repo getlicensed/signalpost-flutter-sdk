@@ -75,7 +75,7 @@ iOS shows images and Signalpost action buttons only when a Notification Service 
 5. In Runner's **Build Phases**, drag **Embed Foundation Extensions** above **Run Script** (the Flutter build script). Otherwise Xcode reports a dependency cycle.
 6. For received receipts, add the **App Groups** capability to both Runner and the extension, with the group `group.<Runner bundle id>.signalpost`, for example `group.com.example.hrms.signalpost`. To use another group name, set the `SignalpostAppGroup` string to it in both targets' `Info.plist`.
 
-The extension downloads `image_url` (20 second limit) and attaches it. For `signalpost_buttons` it registers a category for those buttons, with SF Symbol icons on iOS 15 and later, and applies it. The server sets `mutable-content` for every push with an image or buttons, so the extension runs for both. If the download is slow, iOS shows the push without the image. A push with buttons uses the buttons' category instead of the request's `ios.category`.
+The extension downloads `image_url` (20 second limit) and attaches it. For `signalpost_buttons` it registers a category for those buttons, with SF Symbol icons on iOS 15 and later, and applies it. The server sets `mutable-content` on every visible push, so the extension runs for each one, with or without an image or buttons. If the download is slow, iOS shows the push without the image. A push with buttons uses the buttons' category instead of the request's `ios.category`.
 
 The extension also posts the received receipt (PAYLOAD.md, "Received receipts"). It waits at most 2 seconds for it after the image and buttons are ready. Without the App Group it posts nothing, and the console's Received count includes only pushes the running app saw.
 
@@ -100,6 +100,8 @@ The small icon must be a white shape on a transparent background. Without it, An
 The plugin's manifest adds `INTERNET`, `POST_NOTIFICATIONS` and the messaging service, so you do not add them yourself.
 
 For buttons, large icons, group summaries and received receipts on every push, set **Android delivery** to `sdk` in the console (Settings, Push setup) or send `android_delivery: sdk`. The server then sends data-only messages that the SDK draws itself. With `notification`, Android draws background pushes without the SDK. See PAYLOAD.md, "Android data-only delivery".
+
+Received counts on Android need `sdk` delivery. With `notification` delivery, a push that arrives while the app is in the background or not running is drawn by Android, which never starts the SDK's messaging service, so the device posts no received receipt for it. Only pushes that arrive in the foreground are counted.
 
 A push without an Android channel goes to a channel named "General" (`signalpost_default`), created on first use. A request's `android.channel_id` that the app has not created is created as "General" too, so create your channels at start-up if they need their own name or importance.
 

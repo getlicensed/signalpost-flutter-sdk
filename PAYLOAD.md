@@ -11,37 +11,39 @@ A send (`POST /v1/notifications`) maps to the device payload as follows. With `a
 | `title` | `aps.alert.title` | `notification.title` |
 | `subtitle` | `aps.alert.subtitle` | not sent |
 | `body` | `aps.alert.body` | `notification.body` |
-| `image_url` | top-level `image_url`, plus `aps.mutable-content: 1` | `notification.image` |
+| `image_url` | top-level `image_url` | `notification.image` |
 | `url` | top-level `signalpost_url` | `data.signalpost_url` |
-| `buttons` | top-level `signalpost_buttons` (JSON array string), plus `aps.mutable-content: 1` | `data.signalpost_buttons` (JSON array string) |
+| `buttons` | top-level `signalpost_buttons` (JSON array string) | `data.signalpost_buttons` (JSON array string) |
 | `data` | top-level keys of the payload | `data` map (string values) |
 | `sound` | `aps.sound` (omitted when `none`), unless `ios.sound` is set | `android.notification.sound` (omitted when `none`), unless `android.sound` is set |
 | `badge` | `aps.badge` (the same as `ios.badge_type: set`) | not sent |
 | `content_available` | `aps.content-available: 1` | not sent |
-| `priority` | `apns-priority` 10 or 5 | `android.priority` `high` or `normal` |
+| `priority` | `apns-priority` 10 or 5 (silent pushes always 5) | `android.priority` `high` or `normal` |
 | `collapse_key` | `apns-collapse-id` header | `android.collapse_key` |
-| `ttl` | `apns-expiration` header | `android.ttl` |
+| `ttl` (seconds, default 86400) | `apns-expiration` header: the time the push was due to go out plus `ttl`, in Unix seconds. `ttl: 0` sends `0`, which means deliver now or never. | `android.ttl`: the time left until that same moment when the worker sends, for example `"3600s"`. `ttl: 0` sends `"0s"`. |
 | `ios.thread_id` | `aps.thread-id` | not sent |
 | `ios.category` | `aps.category` | not sent |
 | `ios.interruption_level` | `aps.interruption-level` (`passive`, `active`, `time-sensitive`, `critical`) | not sent |
 | `ios.relevance_score` | `aps.relevance-score` (0 to 1) | not sent |
-| `ios.badge_type`, `ios.badge_count` | `set`: `aps.badge` = count (0 or more). `increase`: the badge goes up by the count, or down when it is negative; APNs has no increment, so the Go APNs provider computes the number it sends in `aps.badge`. `none`: no badge. | not sent |
+| `ios.badge_type`, `ios.badge_count` | `set`: `aps.badge` = count (0 or more). `increase`: top-level integer `signalpost_badge_increment` = count (negative to decrement), and no `aps.badge`. APNs has no increment, so the SDK's Notification Service Extension must add it to a badge count it keeps. `none`: no badge. | not sent |
 | `ios.sound` | `aps.sound` | not sent |
 | `android.channel_id` | not sent | `android.notification.channel_id` |
 | `android.color` | not sent | `android.notification.color` (accent colour, `#RRGGBB`) |
 | `android.small_icon` | not sent | `android.notification.icon` |
-| `android.large_icon` | not sent | `data.signalpost_large_icon` (HTTPS URL or drawable name) |
-| `android.big_picture` | not sent | `notification.image` (defaults to `image_url`) |
+| `android.large_icon` | not sent | not sent in `notification` mode, because FCM's notification block has no large icon. `sdk` mode: `data.signalpost_large_icon`. |
+| `android.big_picture` | not sent | `android.notification.image`, only when it differs from `image_url` (which stays in `notification.image`, and which Android uses when `big_picture` is absent). `sdk` mode: `data.signalpost_image`. |
 | `android.sound` | not sent | `android.notification.sound` |
 | `android.visibility` | not sent | `android.notification.visibility` (`PUBLIC`, `PRIVATE`, `SECRET`) |
-| `android.group` | not sent | `data.signalpost_group` |
-| `android.group_message` | not sent | `data.signalpost_group_message` |
+| `android.group` | not sent | `data.signalpost_group`, in both modes |
+| `android.group_message` | not sent | not sent in `notification` mode. `sdk` mode: `data.signalpost_group_message`. |
 | `android_delivery` | not used | `notification` (the default) or `sdk`. Absent means the app's "Android delivery" setting. |
 | (server) notification id | top-level `signalpost_notification_id` | `data.signalpost_notification_id` |
 
 `buttons` is an array of at most 3 `{id, text, icon?, url?}`. `id` matches `^[A-Za-z0-9_-]{1,64}$` and is unique in the push. `text` is 1 to 64 characters. `icon` is up to 64 characters: an Android drawable name or an iOS SF Symbol name. `url` follows the same rules as `url`: an absolute URI or app deep link of up to 2048 characters. The JSON string holds `id` and `text`, then `icon` and `url` only when set, in that order.
 
-With neither `title` nor `body`, the push is silent: APNs gets `apns-push-type: background`, and FCM gets a data-only message.
+Every visible push, one with a `title` or `body`, carries `aps.mutable-content: 1`, both from the APNs provider and in FCM's `apns` block. The SDK's Notification Service Extension then runs for every visible push: it posts the received receipt, attaches the image, adds the buttons and applies a badge increment.
+
+With neither `title` nor `body`, the push is silent: APNs gets `apns-push-type: background` and no `mutable-content`, because iOS never runs the extension for a silent push, and FCM gets a data-only message. An image or badge increment on a silent push has no effect on iOS.
 
 The SDK registers iOS devices with provider `apns` (the raw APNs token as lowercase hex) and Android devices with provider `fcm`.
 
@@ -65,7 +67,7 @@ With `android_delivery: sdk` (or the app setting), FCM gets a data-only message:
 | `signalpost_visibility` | `android.visibility` | Lock screen visibility: `public`, `private` or `secret` (lowercase) |
 | `signalpost_group` | `android.group` | Notification group |
 | `signalpost_group_message` | `android.group_message` | Group summary text. `$[notif_count]` becomes the number of notifications in the group. The SDK posts the summary once the group holds two or more. |
-| `signalpost_buttons` | JSON array, at most 3: `[{"id":"approve","text":"Approve","icon":"checkmark","url":"hrms://leave/88"}]` | Action buttons. Android adds them when the SDK builds the notification. iOS adds them in the Notification Service Extension, which runs because the server sets `mutable-content` for every push with buttons. The tapped `id` is `event.result.actionId`, and a button `url` replaces `signalpost_url` for that tap. |
+| `signalpost_buttons` | JSON array, at most 3: `[{"id":"approve","text":"Approve","icon":"checkmark","url":"hrms://leave/88"}]` | Action buttons. Android adds them when the SDK builds the notification. iOS adds them in the Notification Service Extension, which runs because the server sets `mutable-content` on every visible push. The tapped `id` is `event.result.actionId`, and a button `url` replaces `signalpost_url` for that tap. |
 | `signalpost_url` | `url` | Launch URL given to click listeners |
 
 Your own `data` keys travel next to these. A data-only message without `signalpost_title` and `signalpost_body` is silent: the SDK shows nothing and passes it to received listeners.
@@ -118,7 +120,7 @@ The SDK reads these keys from `data`. It removes them from `notification.additio
 | --- | --- | --- |
 | `signalpost_notification_id` | UUID, set by the server | Open reporting and click dedupe. Do not set it yourself. |
 | `signalpost_url` | A URL or deep link | Given to click listeners as `event.result.url`. The SDK does not open it. When absent, the SDK uses `deep_link`, the key the console composer's "Deep link" field writes, and leaves `deep_link` in `additionalData`. |
-| `signalpost_buttons` | JSON array, at most 3: `[{"id":"approve","text":"Approve","url":"hrms://leave/88"}]` | Action buttons. Android adds them when the SDK builds the notification. iOS adds them in the Notification Service Extension, which runs only when the push has `mutable-content`; the server sets that only for pushes with an image today. The tapped `id` is `event.result.actionId`, and a button `url` replaces `signalpost_url` for that tap. |
+| `signalpost_buttons` | JSON array, at most 3: `[{"id":"approve","text":"Approve","url":"hrms://leave/88"}]` | Action buttons. Android adds them when the SDK builds the notification. iOS adds them in the Notification Service Extension, which runs because the server sets `mutable-content` on every visible push. The tapped `id` is `event.result.actionId`, and a button `url` replaces `signalpost_url` for that tap. |
 | `signalpost_group` | String | Android notification group. iOS uses `ios.thread_id` instead. |
 | `signalpost_title`, `signalpost_body`, `signalpost_image`, `signalpost_channel`, `signalpost_color`, `signalpost_icon`, `signalpost_large_icon`, `signalpost_sound`, `signalpost_visibility`, `signalpost_group_message` | Strings | Android data-only display keys (above). |
 
@@ -154,7 +156,7 @@ For each push with `signalpost_notification_id`, native code posts `POST /v1/eve
 
 It posts once per notification id (the latest 200 ids are remembered), does not retry, and never delays display by more than 2 seconds on iOS. It posts from:
 
-- Android: the messaging service, for data-only pushes in every app state and for notification messages while the app is in the foreground. Android shows a background notification message without the SDK, so use `android_delivery: sdk` for full receipt coverage.
-- iOS: the Notification Service Extension, for pushes with `mutable-content` (image or buttons), when the app and the extension share the App Group (README, "Notification Service Extension"). The plugin also posts for pushes it sees while running: `willPresent` in the foreground and background `content-available` pushes.
+- Android: the messaging service, for data-only pushes in every app state and for notification messages while the app is in the foreground. When the app is in the background or not running, Android draws a notification message itself and never starts the SDK's messaging service, so no code of the app runs and no receipt is posted. Received counts on Android are therefore complete only with `android_delivery: sdk`.
+- iOS: the Notification Service Extension, for every visible push (the server sets `mutable-content` on each), when the app and the extension share the App Group (README, "Notification Service Extension"). The plugin also posts for pushes it sees while running: `willPresent` in the foreground and background `content-available` pushes.
 
-The console's Received count therefore counts SDK devices only.
+The console's Received count therefore counts SDK devices only, and on Android only `sdk` delivery or foreground pushes.
