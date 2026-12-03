@@ -1,0 +1,172 @@
+import 'dart:convert';
+
+import '../platform/platform.dart';
+
+/// Everything the SDK knows about this install, persisted as one JSON document.
+class DeviceState {
+  DeviceState({
+    this.deviceId,
+    this.token,
+    this.platform = 'android',
+    this.provider = 'fcm',
+    this.externalId,
+    Map<String, String>? tags,
+    this.optedOut = false,
+    this.permission = PermissionStatus.notDetermined,
+    this.osVersion,
+    this.deviceModel,
+    this.appVersion,
+    this.deviceLanguage,
+    this.languageOverride,
+    this.timezone,
+    this.country,
+    this.synced,
+  }) : tags = tags ?? {};
+
+  static const storageKey = 'signalpost.device';
+
+  String? deviceId;
+  String? token;
+  String platform;
+  String provider;
+  String? externalId;
+  Map<String, String> tags;
+  bool optedOut;
+  PermissionStatus permission;
+  String? osVersion;
+  String? deviceModel;
+  String? appVersion;
+  String? deviceLanguage;
+  String? languageOverride;
+  String? timezone;
+  String? country;
+
+  /// The body the server last accepted for [deviceId]; a sync with an equal body is skipped.
+  Map<String, Object?>? synced;
+
+  String? get language => languageOverride ?? deviceLanguage;
+
+  /// Subscribed in the product sense: the user allows display, has not opted out, and a token exists.
+  bool get optedIn => permission.allowsDisplay && !optedOut && token != null;
+
+  void applyInfo(DeviceInfo info) {
+    platform = info.platform;
+    provider = info.provider;
+    permission = info.permission;
+    osVersion = info.osVersion;
+    deviceModel = info.deviceModel;
+    appVersion = info.appVersion;
+    deviceLanguage = info.language;
+    timezone = info.timezone;
+    country = info.country;
+    token = info.token ?? token;
+  }
+
+  /// The device fields the server stores. `language`, `country`, `sdk_version` and
+  /// `notification_permission` are phase 1 fields; older servers ignore unknown fields.
+  Map<String, Object?> body(String sdkVersion) => {
+    'token': ?token,
+    'external_user_id': externalId,
+    'tags': Map.of(tags),
+    'locale': ?language,
+    'language': ?language,
+    'timezone': ?timezone,
+    'country': ?country,
+    'app_version': ?appVersion,
+    'os_version': ?osVersion,
+    'device_model': ?deviceModel,
+    'sdk_version': sdkVersion,
+    'notification_permission': permission.wire,
+  };
+
+  String encode() => jsonEncode({
+    'device_id': deviceId,
+    'token': token,
+    'platform': platform,
+    'provider': provider,
+    'external_id': externalId,
+    'tags': tags,
+    'opted_out': optedOut,
+    'permission': permission.wire,
+    'os_version': osVersion,
+    'device_model': deviceModel,
+    'app_version': appVersion,
+    'device_language': deviceLanguage,
+    'language_override': languageOverride,
+    'timezone': timezone,
+    'country': country,
+    'synced': synced,
+  });
+
+  static DeviceState decode(String raw) {
+    final j = (jsonDecode(raw) as Map).cast<String, Object?>();
+    return DeviceState(
+      deviceId: j['device_id'] as String?,
+      token: j['token'] as String?,
+      platform: j['platform'] as String? ?? 'android',
+      provider: j['provider'] as String? ?? 'fcm',
+      externalId: j['external_id'] as String?,
+      tags: (j['tags'] as Map?)?.cast<String, String>(),
+      optedOut: j['opted_out'] as bool? ?? false,
+      permission: PermissionStatus.parse(j['permission']),
+      osVersion: j['os_version'] as String?,
+      deviceModel: j['device_model'] as String?,
+      appVersion: j['app_version'] as String?,
+      deviceLanguage: j['device_language'] as String?,
+      languageOverride: j['language_override'] as String?,
+      timezone: j['timezone'] as String?,
+      country: j['country'] as String?,
+      synced: (j['synced'] as Map?)?.cast<String, Object?>(),
+    );
+  }
+}
+
+/// Snapshot of the push subscription, given to subscription observers.
+class PushSubscriptionState {
+  const PushSubscriptionState({this.id, this.token, required this.optedIn});
+
+  /// The Signalpost device id.
+  final String? id;
+  final String? token;
+  final bool optedIn;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PushSubscriptionState &&
+      other.id == id &&
+      other.token == token &&
+      other.optedIn == optedIn;
+
+  @override
+  int get hashCode => Object.hash(id, token, optedIn);
+
+  @override
+  String toString() => 'PushSubscriptionState(id: $id, optedIn: $optedIn)';
+}
+
+class PushSubscriptionChangedState {
+  const PushSubscriptionChangedState(this.previous, this.current);
+  final PushSubscriptionState previous;
+  final PushSubscriptionState current;
+}
+
+/// Snapshot of the user, given to user observers.
+class UserState {
+  const UserState({this.externalId, this.deviceId});
+  final String? externalId;
+  final String? deviceId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is UserState &&
+      other.externalId == externalId &&
+      other.deviceId == deviceId;
+
+  @override
+  int get hashCode => Object.hash(externalId, deviceId);
+}
+
+class UserChangedState {
+  const UserChangedState(this.current);
+  final UserState current;
+}

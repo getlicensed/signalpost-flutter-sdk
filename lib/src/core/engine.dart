@@ -1,0 +1,689 @@
+import 'dart:async';
+import 'dart:math';
+
+import '../api/api.dart';
+import '../notifications/events.dart';
+import '../notifications/payload.dart';
+import '../platform/platform.dart';
+import 'log.dart';
+import 'operations.dart';
+import 'queue.dart';
+import 'state.dart';
+import 'storage.dart';
+import 'tracking.dart';
+
+const sdkVersion = '0.1.0';
+
+typedef ApiFactory = SignalpostApi Function(String apiUrl, String clientKey);
+typedef Clock = DateTime Function();
+
+final _tagKey = RegExp(r'^[a-z][a-z0-9_]{0,63}$');
+final _outcomeName = RegExp(r'^[a-z0-9_.-]{1,64}$');
+
+/// The SDK's state and behaviour, free of static globals so tests can build one per case.
+/// [Signalpost] is a thin static facade over a single engine.
+class SignalpostEngine {
+  SignalpostEngine({
+    required this.platform,
+    required this.store,
+    required this.log,
+    ApiFactory? apiFactory,
+    Clock? clock,
+    Random? random,
+    Duration queueDebounce = const Duration(milliseconds: 300),
+  }) : _apiFactory = apiFactory ?? _defaultApi,
+       _clock = clock ?? DateTime.now,
+       _random = random ?? Random.secure() {
+    queue = OperationQueue(
+      store: store,
+      run: _runStep,
+      log: log,
+      random: _random,
+      debounce: queueDebounce,
+    );
+  }
+
+  static SignalpostApi _defaultApi(String url, String key) =>
+      SignalpostApi(baseUrl: url, clientKey: key);
+
+  final SignalpostPlatform platform;
+  final KeyValueStore store;
+  final Log log;
+  final ApiFactory _apiFactory;
+  final Clock _clock;
+  final Random _random;
+  late final OperationQueue queue;
+
+  SignalpostApi? _api;
+  DeviceState state = DeviceState();
+  final sessions = SessionTracker();
+  final uniqueOutcomes = UniqueOutcomes();
+  final opened = OpenedNotifications();
+
+  bool _initialized = false;
+  bool get initialized => _initialized;
+  Future<void>? _initializing;
+  final List<Future<void> Function()> _beforeInit = [];
+  StreamSubscription<NativeEvent>? _events;
+
+  bool _consentRequired = false;
+  bool _consentGiven = false;
+
+  final permissionObservers = <void Function(bool granted)>[];
+  final subscriptionObservers = <void Function(PushSubscriptionChangedState)>[];
+  final userObservers = <void Function(UserChangedState)>[];
+  final clickListeners = <void Function(NotificationClickEvent)>[];
+  final foregroundListeners = <void Function(NotificationWillDisplayEvent)>[];
+  final receivedListeners = <void Function(SignalpostNotification)>[];
+  final List<NotificationClickEvent> _unclaimedClicks = [];
+
+  // Consent.
+
+  void setConsentRequired(bool required) {
+    _consentRequired = required;
+    _applyConsent();
+  }
+
+  void setConsentGiven(bool given) {
+    _consentGiven = given;
+    unawaited(_guard('consentGiven', () => store.write(_consentKey, '$given')));
+    _applyConsent();
+  }
+
+  static const _consentKey = 'signalpost.consent_given';
+
+  bool get _mayContactServer => !_consentRequired || _consentGiven;
+
+  void _applyConsent() {
+    queue.enabled = _initialized && _mayContactServer;
+  }
+
+  // Lifecycle.
+
+  Future<void> initialize({
+    required String appId,
+    required String clientKey,
+    required String apiUrl,
+  }) {
+    if (!clientKey.startsWith('pk_')) {
+      log.error(
+        'initialize needs a client key (pk_...). Never ship a server or admin key in an app.',
+      );
+      return Future.value();
+    }
+    return _initializing ??= _guard('initialize', () async {
+      _api = _apiFactory(apiUrl, clientKey);
+      await _restore(appId);
+      await queue.load();
+      _events = platform.events.listen(
+        _onNativeEvent,
+        onError: (Object e) {
+          log.error('Native event stream failed: $e');
+        },
+      );
+      final previous = _subscriptionSnapshot();
+      state.applyInfo(await platform.initialize());
+      await _saveState();
+      _initialized = true;
+      log.info('Initialized for app $appId (SDK $sdkVersion)');
+      _applyConsent();
+      await queue.enqueue(const SyncDevice());
+      _notifySubscription(previous);
+      onForeground();
+      for (final call in List.of(_beforeInit)) {
+        await _guard('queued call', call);
+      }
+      _beforeInit.clear();
+    });
+  }
+
+  Future<void> _restore(String appId) async {
+    final savedApp = await store.read('signalpost.app_id');
+    if (savedApp != null && savedApp != appId) {
+      log.info(
+        'App id changed from $savedApp to $appId; starting with a fresh device',
+      );
+      for (final key in [
+        DeviceState.storageKey,
+        OperationQueue.storageKey,
+        SessionTracker.storageKey,
+        UniqueOutcomes.storageKey,
+        OpenedNotifications.storageKey,
+      ]) {
+        await store.delete(key);
+      }
+    }
+    await store.write('signalpost.app_id', appId);
+    final raw = await store.read(DeviceState.storageKey);
+    if (raw != null) state = DeviceState.decode(raw);
+    final session = await store.read(SessionTracker.storageKey);
+    if (session != null) sessions.restore(session);
+    final unique = await store.read(UniqueOutcomes.storageKey);
+    if (unique != null) uniqueOutcomes.restore(unique);
+    final seen = await store.read(OpenedNotifications.storageKey);
+    if (seen != null) opened.restore(seen);
+    if (!_consentGiven) _consentGiven = await store.read(_consentKey) == 'true';
+  }
+
+  void onForeground() {
+    if (!_initialized) return;
+    final started = sessions.onForeground(_clock());
+    unawaited(
+      _guard('session', () async {
+        if (started != null) {
+          final prev = started.previousSessionSeconds;
+          await queue.enqueue(
+            StartSession(
+              clientSessionId: _uuid(),
+              previousSessionSeconds: prev == null ? null : min(prev, 86400),
+            ),
+          );
+        }
+        await store.write(SessionTracker.storageKey, sessions.encode());
+        await _refreshPermission();
+      }),
+    );
+    queue.kick();
+  }
+
+  void onBackground() {
+    if (!_initialized) return;
+    sessions.onBackground(_clock());
+    unawaited(
+      _guard(
+        'session',
+        () => store.write(SessionTracker.storageKey, sessions.encode()),
+      ),
+    );
+  }
+
+  Future<void> dispose() async {
+    await _events?.cancel();
+    queue.dispose();
+  }
+
+  // User.
+
+  Future<void> login(String externalId) => _whenReady('login', () async {
+    if (externalId.isEmpty || externalId.length > 128) {
+      log.error('login: external id must be 1 to 128 characters');
+      return;
+    }
+    if (state.externalId == externalId) return;
+    state.externalId = externalId;
+    await _deviceChanged();
+    _notifyUser();
+  });
+
+  Future<void> logout() => _whenReady('logout', () async {
+    if (state.externalId == null) return;
+    state.externalId = null;
+    await _deviceChanged();
+    _notifyUser();
+  });
+
+  String? get externalId => state.externalId;
+
+  Future<void> addTags(Map<String, Object> tags) => _whenReady(
+    'addTags',
+    () async {
+      final valid = <String, String>{};
+      for (final MapEntry(:key, :value) in tags.entries) {
+        final v = value.toString();
+        if (!_tagKey.hasMatch(key)) {
+          log.error('Tag key "$key" must match ${_tagKey.pattern}; ignored');
+        } else if (v.length > 256) {
+          log.error('Tag "$key" value is longer than 256 characters; ignored');
+        } else {
+          valid[key] = v;
+        }
+      }
+      final merged = {...state.tags, ...valid};
+      if (merged.length > 50) {
+        log.error(
+          'A device can have at most 50 tags; ignored ${valid.keys.toList()}',
+        );
+        return;
+      }
+      if (_sameMap(merged, state.tags)) return;
+      state.tags = merged;
+      await _deviceChanged();
+    },
+  );
+
+  Future<void> removeTags(Iterable<String> keys) =>
+      _whenReady('removeTags', () async {
+        final next = Map.of(state.tags)
+          ..removeWhere((k, _) => keys.contains(k));
+        if (next.length == state.tags.length) return;
+        state.tags = next;
+        await _deviceChanged();
+      });
+
+  Map<String, String> get tags => Map.unmodifiable(state.tags);
+
+  Future<void> setLanguage(String language) =>
+      _whenReady('setLanguage', () async {
+        if (state.languageOverride == language) return;
+        state.languageOverride = language;
+        await _deviceChanged();
+      });
+
+  // Push subscription.
+
+  PushSubscriptionState get subscription => _subscriptionSnapshot();
+
+  Future<void> optIn() => _whenReady('optIn', () async {
+    final previous = _subscriptionSnapshot();
+    if (!state.permission.allowsDisplay) {
+      await requestPermission(fallbackToSettings: true);
+    }
+    if (state.optedOut) {
+      state.optedOut = false;
+      await _deviceChanged();
+    }
+    _notifySubscription(previous);
+  });
+
+  Future<void> optOut() => _whenReady('optOut', () async {
+    if (state.optedOut) return;
+    final previous = _subscriptionSnapshot();
+    state.optedOut = true;
+    await _saveState();
+    await queue.enqueue(const DeleteDevice());
+    _notifySubscription(previous);
+  });
+
+  // Notifications.
+
+  bool get permission => state.permission.allowsDisplay;
+
+  PermissionStatus get permissionStatus => state.permission;
+
+  Future<bool> requestPermission({
+    bool fallbackToSettings = false,
+    bool provisional = false,
+  }) async {
+    if (!_initialized) {
+      log.warn('requestPermission called before initialize; ignored');
+      return false;
+    }
+    return await _guard('requestPermission', () async {
+          final status = await platform.requestPermission(
+            provisional: provisional,
+            fallbackToSettings: fallbackToSettings,
+          );
+          await _setPermission(status);
+          return status.allowsDisplay;
+        }) ??
+        false;
+  }
+
+  Future<bool> canRequestPermission() async {
+    if (!_initialized) return false;
+    return await _guard(
+          'canRequestPermission',
+          platform.canRequestPermission,
+        ) ??
+        false;
+  }
+
+  Future<void> clearAll() => _native('clearAll', platform.clearAll);
+
+  Future<void> removeNotification(int id) =>
+      _native('removeNotification', () => platform.removeNotification(id));
+
+  Future<void> removeGroupedNotifications(String group) => _native(
+    'removeGroupedNotifications',
+    () => platform.removeGroupedNotifications(group),
+  );
+
+  void addClickListener(void Function(NotificationClickEvent) listener) {
+    clickListeners.add(listener);
+    if (clickListeners.length == 1 && _unclaimedClicks.isNotEmpty) {
+      final waiting = List.of(_unclaimedClicks);
+      _unclaimedClicks.clear();
+      waiting.forEach(_dispatchClick);
+    }
+  }
+
+  // Outcomes.
+
+  Future<void> addOutcome(String name, {double? value}) =>
+      _whenReady('addOutcome', () async {
+        if (!_outcomeName.hasMatch(name)) {
+          log.error(
+            'Outcome name "$name" must match ${_outcomeName.pattern}; ignored',
+          );
+          return;
+        }
+        await queue.enqueue(
+          TrackEvent(name: name, value: value, occurredAt: _clock()),
+        );
+      });
+
+  Future<void> addUniqueOutcome(String name) =>
+      _whenReady('addUniqueOutcome', () async {
+        if (!_outcomeName.hasMatch(name)) {
+          log.error(
+            'Outcome name "$name" must match ${_outcomeName.pattern}; ignored',
+          );
+          return;
+        }
+        if (!uniqueOutcomes.claim(name, _clock())) {
+          log.debug(
+            'Unique outcome $name already sent in this attribution window',
+          );
+          return;
+        }
+        await store.write(UniqueOutcomes.storageKey, uniqueOutcomes.encode());
+        await queue.enqueue(TrackEvent(name: name, occurredAt: _clock()));
+      });
+
+  // Native events.
+
+  void _onNativeEvent(NativeEvent e) {
+    unawaited(
+      _guard('native event', () async {
+        switch (e) {
+          case TokenEvent(:final token):
+            if (token == state.token) return;
+            final previous = _subscriptionSnapshot();
+            state.token = token;
+            log.info('Push token received: ${log.token(token)}');
+            await _deviceChanged();
+            _notifySubscription(previous);
+            queue.kick();
+          case PermissionEvent(:final permission):
+            await _setPermission(permission);
+          case ForegroundEvent(:final handle, :final payload):
+            await _onForeground(handle, parsePayload(payload));
+          case ReceivedEvent(:final payload):
+            final n = parsePayload(payload);
+            for (final l in List.of(receivedListeners)) {
+              _call('received listener', () => l(n));
+            }
+          case ClickEvent(:final payload, :final actionId):
+            await _onClick(parsePayload(payload), actionId);
+        }
+      }),
+    );
+  }
+
+  Future<void> _onForeground(String handle, SignalpostNotification n) async {
+    final event = NotificationWillDisplayEvent(
+      n,
+      () => _native('display', () => platform.displayNotification(handle)),
+    );
+    for (final l in List.of(foregroundListeners)) {
+      _call('foreground listener', () => l(event));
+    }
+    await platform.completeForegroundDisplay(handle, display: !event.prevented);
+  }
+
+  Future<void> _onClick(SignalpostNotification n, String? actionId) async {
+    final id = n.notificationId;
+    if (id != null && opened.claim(id)) {
+      await store.write(OpenedNotifications.storageKey, opened.encode());
+      await queue.enqueue(ReportOpen(notificationId: id, openedAt: _clock()));
+    }
+    final button = n.buttons.where((b) => b.id == actionId).firstOrNull;
+    final event = NotificationClickEvent(
+      n,
+      NotificationClickResult(
+        actionId: actionId,
+        url: button?.url ?? n.launchUrl,
+      ),
+    );
+    if (clickListeners.isEmpty) {
+      _unclaimedClicks.add(event);
+    } else {
+      _dispatchClick(event);
+    }
+  }
+
+  void _dispatchClick(NotificationClickEvent event) {
+    for (final l in List.of(clickListeners)) {
+      _call('click listener', () => l(event));
+    }
+  }
+
+  // Queue steps. Each server call happens here and only here.
+
+  Future<StepResult> _runStep(Operation op) async {
+    final api = _api;
+    if (api == null) return const StepBlocked('not initialized');
+    switch (op) {
+      case SyncDevice():
+        return _syncDevice(api);
+      case DeleteDevice():
+        final id = state.deviceId;
+        if (id == null) return const StepDone();
+        final r = await api.deleteDevice(id);
+        if (r is ApiOk || r is ApiNotFound) {
+          final previous = _subscriptionSnapshot();
+          state.deviceId = null;
+          state.synced = null;
+          await _saveState();
+          _notifySubscription(previous);
+          _notifyUser();
+          return const StepDone();
+        }
+        return _failure(r);
+      case ReportOpen(:final notificationId, :final openedAt):
+        final (id, wait) = await _ensureDevice(api);
+        if (wait != null) return wait;
+        return _eventResult(
+          await api.reportOpened(
+            deviceId: id,
+            notificationId: notificationId,
+            openedAt: openedAt,
+          ),
+          'open',
+        );
+      case StartSession(:final clientSessionId, :final previousSessionSeconds):
+        final (id, wait) = await _ensureDevice(api);
+        if (wait != null) return wait;
+        return _eventResult(
+          await api.startSession(
+            deviceId: id,
+            clientSessionId: clientSessionId,
+            previousSessionSeconds: previousSessionSeconds,
+          ),
+          'sessions',
+        );
+      case TrackEvent(:final name, :final value, :final occurredAt):
+        final (id, wait) = await _ensureDevice(api);
+        if (wait != null) return wait;
+        return _eventResult(
+          await api.customEvent(
+            deviceId: id,
+            name: name,
+            value: value,
+            occurredAt: occurredAt,
+          ),
+          'custom events',
+        );
+    }
+  }
+
+  /// Events need a device id. Registers first when there is none, so an event never waits on a
+  /// sync that sits behind it in the queue.
+  Future<(String, StepResult?)> _ensureDevice(SignalpostApi api) async {
+    if (state.optedOut) {
+      return ('', const StepDrop('opted out, no device on the server'));
+    }
+    if (state.deviceId == null) {
+      final r = await _syncDevice(api);
+      if (r is! StepDone) return ('', r);
+    }
+    final id = state.deviceId;
+    if (id == null) return ('', const StepBlocked('no device registered yet'));
+    return (id, null);
+  }
+
+  Future<StepResult> _syncDevice(SignalpostApi api) async {
+    if (state.optedOut) return const StepDone();
+    if (state.token == null) return const StepBlocked('no push token yet');
+    final body = state.body(sdkVersion);
+    final id = state.deviceId;
+    if (id != null && _sameJson(state.synced, body)) return const StepDone();
+    final previous = _subscriptionSnapshot();
+    var r = id == null
+        ? await api.registerDevice({
+            ...body,
+            'provider': state.provider,
+            'platform': state.platform,
+          })
+        : await api.updateDevice(id, body);
+    if (r is ApiNotFound && id != null) {
+      log.info('Device $id is gone on the server; registering again');
+      r = await api.registerDevice({
+        ...body,
+        'provider': state.provider,
+        'platform': state.platform,
+      });
+    }
+    if (r is! ApiOk) return _failure(r);
+    final newId = r.body['id'] as String?;
+    if (newId != null) state.deviceId = newId;
+    state.synced = body;
+    await _saveState();
+    _notifySubscription(previous);
+    if (newId != id) _notifyUser();
+    return const StepDone();
+  }
+
+  StepResult _eventResult(ApiResult r, String what) => switch (r) {
+    ApiOk() => const StepDone(),
+    ApiNotFound() => StepDrop('server does not support $what (404)'),
+    _ => _failure(r),
+  };
+
+  StepResult _failure(ApiResult r) => switch (r) {
+    ApiOk() => const StepDone(),
+    ApiRetry(:final reason, :final retryAfter) => StepRetry(
+      reason,
+      after: retryAfter,
+    ),
+    ApiUnauthorized(:final status) => StepRetry(
+      'client key rejected ($status); check the key in initialize',
+      after: queue.maxBackoff,
+    ),
+    ApiRejected(:final status, :final body) => StepDrop(
+      'server rejected it ($status): $body',
+    ),
+    ApiNotFound() => const StepDrop('not found (404)'),
+  };
+
+  // Helpers.
+
+  Future<void> _deviceChanged() async {
+    await _saveState();
+    await queue.enqueue(const SyncDevice());
+  }
+
+  Future<void> _setPermission(PermissionStatus status) async {
+    if (status == state.permission) return;
+    final previous = _subscriptionSnapshot();
+    final wasGranted = state.permission.allowsDisplay;
+    state.permission = status;
+    await _deviceChanged();
+    if (wasGranted != status.allowsDisplay) {
+      for (final o in List.of(permissionObservers)) {
+        _call('permission observer', () => o(status.allowsDisplay));
+      }
+    }
+    _notifySubscription(previous);
+  }
+
+  Future<void> _refreshPermission() async {
+    await _setPermission(await platform.getPermission());
+  }
+
+  PushSubscriptionState _subscriptionSnapshot() => PushSubscriptionState(
+    id: state.deviceId,
+    token: state.token,
+    optedIn: state.optedIn,
+  );
+
+  void _notifySubscription(PushSubscriptionState previous) {
+    final current = _subscriptionSnapshot();
+    if (current == previous) return;
+    final change = PushSubscriptionChangedState(previous, current);
+    for (final o in List.of(subscriptionObservers)) {
+      _call('subscription observer', () => o(change));
+    }
+  }
+
+  UserState? _lastUser;
+
+  void _notifyUser() {
+    final current = UserState(
+      externalId: state.externalId,
+      deviceId: state.deviceId,
+    );
+    if (current == _lastUser) return;
+    _lastUser = current;
+    for (final o in List.of(userObservers)) {
+      _call('user observer', () => o(UserChangedState(current)));
+    }
+  }
+
+  Future<void> _saveState() =>
+      store.write(DeviceState.storageKey, state.encode());
+
+  /// Runs [call] now when initialized, else after initialize. Never throws.
+  Future<void> _whenReady(String name, Future<void> Function() call) {
+    if (_initialized) return _guard(name, call);
+    log.info('$name called before initialize; it will run after initialize');
+    _beforeInit.add(call);
+    return Future.value();
+  }
+
+  Future<void> _native(String name, Future<void> Function() call) async {
+    if (!_initialized) {
+      log.warn('$name called before initialize; ignored');
+      return;
+    }
+    await _guard(name, call);
+  }
+
+  Future<T?> _guard<T>(String name, Future<T> Function() call) async {
+    try {
+      return await call();
+    } on Object catch (e, st) {
+      log.error('$name failed: $e');
+      log.verbose('$st');
+      return null;
+    }
+  }
+
+  void _call(String name, void Function() call) {
+    try {
+      call();
+    } on Object catch (e) {
+      log.error('$name threw: $e');
+    }
+  }
+
+  String _uuid() {
+    final b = List<int>.generate(16, (_) => _random.nextInt(256));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+    return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-'
+        '${h.substring(16, 20)}-${h.substring(20)}';
+  }
+}
+
+bool _sameMap(Map<String, String> a, Map<String, String> b) =>
+    a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
+
+bool _sameJson(Object? a, Object? b) {
+  if (a is Map && b is Map) {
+    return a.length == b.length &&
+        a.keys.every((k) => b.containsKey(k) && _sameJson(a[k], b[k]));
+  }
+  return a == b;
+}
