@@ -289,8 +289,7 @@ class SignalpostEngine {
     if (state.optedOut) return;
     final previous = _subscriptionSnapshot();
     state.optedOut = true;
-    await _saveState();
-    await queue.enqueue(const DeleteDevice());
+    await _deviceChanged();
     _notifySubscription(previous);
   });
 
@@ -456,20 +455,6 @@ class SignalpostEngine {
     switch (op) {
       case SyncDevice():
         return _syncDevice(api);
-      case DeleteDevice():
-        final id = state.deviceId;
-        if (id == null) return const StepDone();
-        final r = await api.deleteDevice(id);
-        if (r is ApiOk || r is ApiNotFound) {
-          final previous = _subscriptionSnapshot();
-          state.deviceId = null;
-          state.synced = null;
-          await _saveState();
-          _notifySubscription(previous);
-          _notifyUser();
-          return const StepDone();
-        }
-        return _failure(r);
       case ReportOpen(:final notificationId, :final openedAt):
         final (id, wait) = await _ensureDevice(api);
         if (wait != null) return wait;
@@ -510,9 +495,6 @@ class SignalpostEngine {
   /// Events need a device id. Registers first when there is none, so an event never waits on a
   /// sync that sits behind it in the queue.
   Future<(String, StepResult?)> _ensureDevice(SignalpostApi api) async {
-    if (state.optedOut) {
-      return ('', const StepDrop('opted out, no device on the server'));
-    }
     if (state.deviceId == null) {
       final r = await _syncDevice(api);
       if (r is! StepDone) return ('', r);
@@ -523,7 +505,6 @@ class SignalpostEngine {
   }
 
   Future<StepResult> _syncDevice(SignalpostApi api) async {
-    if (state.optedOut) return const StepDone();
     if (state.token == null) return const StepBlocked('no push token yet');
     final body = state.body(sdkVersion);
     final id = state.deviceId;

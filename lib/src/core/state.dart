@@ -63,7 +63,8 @@ class DeviceState {
   }
 
   /// The device fields the server stores. `language`, `country`, `sdk_version` and
-  /// `notification_permission` are phase 1 fields; older servers ignore unknown fields.
+  /// `notification_permission` are phase 1 fields and `push_enabled` is a phase 2 field; older
+  /// servers ignore unknown fields.
   Map<String, Object?> body(String sdkVersion) => {
     'token': ?token,
     'external_user_id': externalId,
@@ -77,6 +78,7 @@ class DeviceState {
     'device_model': ?deviceModel,
     'sdk_version': sdkVersion,
     'notification_permission': permission.wire,
+    'push_enabled': !optedOut,
   };
 
   String encode() => jsonEncode({

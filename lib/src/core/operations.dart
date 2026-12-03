@@ -4,9 +4,10 @@ sealed class Operation {
 
   Map<String, Object?> toJson();
 
+  /// Null for an operation this version no longer has, such as `delete_device` from 0.1.0; the
+  /// queue drops it.
   static Operation? fromJson(Map<String, Object?> j) => switch (j['op']) {
     'sync_device' => const SyncDevice(),
-    'delete_device' => const DeleteDevice(),
     'open' => ReportOpen(
       notificationId: j['notification_id'] as String,
       openedAt: DateTime.parse(j['at'] as String),
@@ -31,12 +32,6 @@ class SyncDevice extends Operation {
   const SyncDevice();
   @override
   Map<String, Object?> toJson() => {'op': 'sync_device'};
-}
-
-class DeleteDevice extends Operation {
-  const DeleteDevice();
-  @override
-  Map<String, Object?> toJson() => {'op': 'delete_device'};
 }
 
 class ReportOpen extends Operation {

@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:signalpost_flutter/signalpost_flutter.dart';
+import 'package:signalpost_flutter/src/core/storage.dart';
 import 'package:signalpost_flutter/src/platform/platform.dart';
 
 import 'support.dart';
@@ -49,6 +52,7 @@ void main() {
         'device_model': 'Google Pixel 8',
         'sdk_version': '0.1.0',
         'notification_permission': 'granted',
+        'push_enabled': true,
       });
       expect(h.engine.subscription.id, 'dev-1');
     });
@@ -488,21 +492,71 @@ void main() {
     });
   });
 
-  test('opt out deletes the device; opt in registers it again', () {
+  test('opt out and opt in flip push_enabled on the same device', () {
     fakeAsync((async) {
       final h = Harness()..init();
       settle(async);
       h.engine.optOut();
       settle(async);
-      expect(h.server.paths.last, 'DELETE /v1/devices/dev-1');
+      expect(h.server.paths.last, 'PATCH /v1/devices/dev-1');
+      expect(h.server.requests.last.body!['push_enabled'], isFalse);
       expect(h.engine.subscription.optedIn, isFalse);
-      expect(h.engine.subscription.id, isNull);
+      expect(h.engine.subscription.id, 'dev-1');
+
       h.engine.optIn();
       settle(async);
-      expect(h.server.paths.last, 'PUT /v1/devices');
+      expect(h.server.paths.last, 'PATCH /v1/devices/dev-1');
+      expect(h.server.requests.last.body!['push_enabled'], isTrue);
       expect(h.engine.subscription.optedIn, isTrue);
+      expect(h.engine.subscription.id, 'dev-1');
+      expect(
+        h.server.paths.where(
+          (p) => p.startsWith('DELETE') || p.startsWith('PUT'),
+        ),
+        ['PUT /v1/devices'],
+        reason: 'the device is registered once and never deleted',
+      );
     });
   });
+
+  test('an opted-out device still reports opens', () {
+    fakeAsync((async) {
+      final h = Harness()..init();
+      settle(async);
+      h.engine.optOut();
+      settle(async);
+      h.platform.emit(click());
+      settle(async);
+      expect(h.server.paths.last, 'POST /v1/events/opened');
+      expect(h.server.requests.last.body!['device_id'], 'dev-1');
+    });
+  });
+
+  test(
+    'a device opted out by 0.1.0 drops its queued delete and registers with push_enabled false',
+    () {
+      fakeAsync((async) {
+        final store = MemoryStore();
+        store.values['signalpost.app_id'] = 'hrms';
+        store.values['signalpost.device'] = jsonEncode({
+          'device_id': null,
+          'token': 'fcm-token-0123456789-0123456789-0123456789',
+          'opted_out': true,
+          'permission': 'granted',
+        });
+        store.values['signalpost.queue'] = jsonEncode([
+          {'op': 'delete_device'},
+        ]);
+        final h = Harness(store: store)..init();
+        settle(async);
+        expect(h.server.paths.where((p) => p.startsWith('DELETE')), isEmpty);
+        final register = h.server.requests.firstWhere((r) => r.method == 'PUT');
+        expect(register.body!['push_enabled'], isFalse);
+        expect(h.engine.subscription.id, 'dev-1');
+        expect(h.engine.subscription.optedIn, isFalse);
+      });
+    },
+  );
 
   test(
     'a foreground listener can hold a notification back and show it later',

@@ -61,10 +61,6 @@ class SignalpostApi {
   Future<ApiResult> updateDevice(String deviceId, Map<String, Object?> body) =>
       _send('PATCH', '/v1/devices/$deviceId', body);
 
-  /// `DELETE /v1/devices/{id}`.
-  Future<ApiResult> deleteDevice(String deviceId) =>
-      _send('DELETE', '/v1/devices/$deviceId', null);
-
   /// `POST /v1/events/opened`. The server ignores repeats for the same device and notification.
   Future<ApiResult> reportOpened({
     required String deviceId,

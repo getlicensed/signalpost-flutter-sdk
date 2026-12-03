@@ -147,7 +147,7 @@ All members are static. Every method is safe to call before `initialize`: calls 
 | `pushSubscription.token` | The APNs or FCM token. |
 | `pushSubscription.optedIn` | True when display is allowed, the user has not opted out, and a token exists. |
 | `pushSubscription.optIn()` | Turns pushes back on, asking for permission if needed. |
-| `pushSubscription.optOut()` | Stops pushes to this device. The device is removed from the server until `optIn()`. |
+| `pushSubscription.optOut()` | Stops pushes to this device. The SDK sets `push_enabled: false` on the device, which keeps its id, tags and user id. The console shows it as "Unsubscribed in the app". |
 | `pushSubscription.addObserver(fn)` / `removeObserver(fn)` | `fn(PushSubscriptionChangedState)` with `previous` and `current` (`id`, `token`, `optedIn`). |
 | `addTag(key, value)` / `addTags(map)` | Keys match `^[a-z][a-z0-9_]{0,63}$`, values are at most 256 characters, at most 50 tags. Invalid tags are logged and skipped. |
 | `removeTag(key)` / `removeTags(keys)` | Removes tags. |
@@ -168,7 +168,7 @@ The server credits an outcome to a push the device opened (direct) or received (
 
 ### How the SDK talks to the server
 
-- The first run registers the device (`PUT /v1/devices`) once a push token exists. Later runs send a `PATCH` only when a field changed: token, permission, app version, OS version, model, language, time zone, user id or tags.
+- The first run registers the device (`PUT /v1/devices`) once a push token exists. Later runs send a `PATCH` only when a field changed: token, permission, app version, OS version, model, language, time zone, user id, tags or opt-out (`push_enabled`).
 - Every call goes through a queue stored on the device. Calls run in order. A failed call is retried after 2 s, 4 s, 8 s and so on up to 5 minutes, or after the server's `Retry-After`. The queue survives restarts and offline periods.
 - Rapid tag, login and language changes become one `PATCH` with the full tag map.
 - A tap posts `/v1/events/opened` once per notification.
@@ -216,7 +216,6 @@ Differences to know:
 
 - `initialize` takes the client key and your server URL as well as the app id.
 - Signalpost has no user record separate from the device. `login` sets the device's external user id, and the server finds a user's devices by that id.
-- `optOut` removes the device from the server. `optIn` registers it again, which gives it a new device id.
 - Android shows image and button pushes built by the SDK only when the push is data-only. See "Android data-only display keys" in PAYLOAD.md.
 
 ## Troubleshooting
