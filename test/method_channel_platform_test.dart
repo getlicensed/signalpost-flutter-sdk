@@ -71,6 +71,14 @@ void main() {
     await p.clearAll();
     await p.removeNotification(7);
     await p.removeGroupedNotifications('payroll');
+    await p.setReceiptTarget(
+      const ReceiptTarget(
+        apiUrl: 'https://push.test',
+        clientKey: 'pk_test',
+        deviceId: 'dev-1',
+      ),
+    );
+    await p.setReceiptTarget(null);
     expect(
       [
         for (final c in calls) [c.method, c.arguments],
@@ -99,6 +107,15 @@ void main() {
           'removeGroupedNotifications',
           {'group': 'payroll'},
         ],
+        [
+          'setReceiptTarget',
+          {
+            'apiUrl': 'https://push.test',
+            'clientKey': 'pk_test',
+            'deviceId': 'dev-1',
+          },
+        ],
+        ['setReceiptTarget', null],
       ],
     );
   });

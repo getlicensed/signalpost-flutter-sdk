@@ -2,13 +2,19 @@ import Foundation
 import UserNotifications
 
 /// Notification Service Extension base class for Signalpost pushes.
-/// It attaches `image_url` and turns `signalpost_buttons` into a notification category.
-/// Subclass it in the app's extension target; see NotificationService.swift.
+/// It attaches `image_url`, turns `signalpost_buttons` into a notification category, and posts the received
+/// receipt through `SignalpostReceipts`. Subclass it in the app's extension target; see NotificationService.swift.
 open class SignalpostNotificationService: UNNotificationServiceExtension {
   struct Button: Equatable {
     let id: String
     let text: String
+    /// An SF Symbol name, shown on iOS 15 and later.
+    var icon: String? = nil
   }
+
+  /// How long display may wait for the receipt after the image and category are ready. Once the content is
+  /// handed over, iOS may end the extension and its request with it.
+  static let receiptGrace: TimeInterval = 2
 
   private static let session: URLSession = {
     let config = URLSessionConfiguration.ephemeral
@@ -38,6 +44,10 @@ open class SignalpostNotificationService: UNNotificationServiceExtension {
     let userInfo = content.userInfo
     let group = DispatchGroup()
 
+    let receipt = DispatchGroup()
+    receipt.enter()
+    SignalpostReceipts.post(userInfo: userInfo) { receipt.leave() }
+
     let buttons = Self.buttons(from: userInfo["signalpost_buttons"])
     if !buttons.isEmpty {
       group.enter()
@@ -60,7 +70,10 @@ open class SignalpostNotificationService: UNNotificationServiceExtension {
       task.resume()
     }
 
-    group.notify(queue: .main) { self.deliver() }
+    group.notify(queue: .global()) {
+      _ = receipt.wait(timeout: .now() + Self.receiptGrace)
+      DispatchQueue.main.async { self.deliver() }
+    }
   }
 
   open override func serviceExtensionTimeWillExpire() {
@@ -85,7 +98,7 @@ open class SignalpostNotificationService: UNNotificationServiceExtension {
     return body()
   }
 
-  /// Reads `signalpost_buttons` as a JSON string or an array of `{id, text}`, keeping at most 3.
+  /// Reads `signalpost_buttons` as a JSON string or an array of `{id, text, icon?}`, keeping at most 3.
   static func buttons(from raw: Any?) -> [Button] {
     var items = raw as? [Any]
     if let text = raw as? String, let data = text.data(using: .utf8) {
@@ -96,7 +109,8 @@ open class SignalpostNotificationService: UNNotificationServiceExtension {
         let id = fields["id"] as? String, !id.isEmpty,
         let text = fields["text"] as? String, !text.isEmpty
       else { return nil }
-      return Button(id: id, text: text)
+      let icon = (fields["icon"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+      return Button(id: id, text: text, icon: icon)
     }
     return Array(buttons.prefix(3))
   }
@@ -104,7 +118,7 @@ open class SignalpostNotificationService: UNNotificationServiceExtension {
   /// A stable name for a set of buttons, so the same buttons reuse one category across pushes.
   static func categoryIdentifier(for buttons: [Button]) -> String {
     var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-    for byte in buttons.map({ "\($0.id)\u{1F}\($0.text)" }).joined(separator: "\u{1E}").utf8 {
+    for byte in buttons.map({ "\($0.id)\u{1F}\($0.text)\u{1F}\($0.icon ?? "")" }).joined(separator: "\u{1E}").utf8 {
       hash ^= UInt64(byte)
       hash = hash &* 0x100_0000_01b3
     }
@@ -119,12 +133,21 @@ open class SignalpostNotificationService: UNNotificationServiceExtension {
         completion(identifier)
         return
       }
-      let actions = buttons.map { UNNotificationAction(identifier: $0.id, title: $0.text, options: [.foreground]) }
+      let actions = buttons.map(action(for:))
       let category = UNNotificationCategory(identifier: identifier, actions: actions, intentIdentifiers: [], options: [])
       center.setNotificationCategories(existing.union([category]))
       // Setting categories is applied asynchronously; reading them back waits until it has landed.
       center.getNotificationCategories { _ in completion(identifier) }
     }
+  }
+
+  private static func action(for button: Button) -> UNNotificationAction {
+    if #available(iOS 15.0, *), let icon = button.icon {
+      return UNNotificationAction(
+        identifier: button.id, title: button.text, options: [.foreground],
+        icon: UNNotificationActionIcon(systemImageName: icon))
+    }
+    return UNNotificationAction(identifier: button.id, title: button.text, options: [.foreground])
   }
 
   private static func attachment(at location: URL, response: URLResponse?) -> UNNotificationAttachment? {

@@ -65,6 +65,35 @@ class DeviceInfo {
   final String? token;
 }
 
+/// Where native code posts `POST /v1/events/received` for each push, without Dart.
+class ReceiptTarget {
+  const ReceiptTarget({
+    required this.apiUrl,
+    required this.clientKey,
+    required this.deviceId,
+  });
+
+  final String apiUrl;
+  final String clientKey;
+  final String deviceId;
+
+  Map<String, String> toMap() => {
+    'apiUrl': apiUrl,
+    'clientKey': clientKey,
+    'deviceId': deviceId,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is ReceiptTarget &&
+      other.apiUrl == apiUrl &&
+      other.clientKey == clientKey &&
+      other.deviceId == deviceId;
+
+  @override
+  int get hashCode => Object.hash(apiUrl, clientKey, deviceId);
+}
+
 /// An event the native layer sends to Dart. See CHANNEL.md.
 sealed class NativeEvent {
   const NativeEvent();
@@ -115,4 +144,7 @@ abstract interface class SignalpostPlatform {
   Future<void> clearAll();
   Future<void> removeNotification(int id);
   Future<void> removeGroupedNotifications(String group);
+
+  /// Stores [target] for native receipt posting; null stops it.
+  Future<void> setReceiptTarget(ReceiptTarget? target);
 }

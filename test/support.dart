@@ -37,6 +37,7 @@ class FakePlatform implements SignalpostPlatform {
   final controller = StreamController<NativeEvent>.broadcast(sync: true);
   final calls = <String>[];
   final foregroundAnswers = <String, bool>{};
+  final receiptTargets = <ReceiptTarget?>[];
 
   void emit(NativeEvent e) => controller.add(e);
 
@@ -83,6 +84,10 @@ class FakePlatform implements SignalpostPlatform {
   @override
   Future<void> removeGroupedNotifications(String group) async =>
       calls.add('removeGroup:$group');
+
+  @override
+  Future<void> setReceiptTarget(ReceiptTarget? target) async =>
+      receiptTargets.add(target);
 }
 
 class Recorded {

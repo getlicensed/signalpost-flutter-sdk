@@ -96,6 +96,29 @@ class SignalpostEngine {
 
   void _applyConsent() {
     queue.enabled = _initialized && _mayContactServer;
+    _publishReceiptTarget();
+  }
+
+  ReceiptTarget? _receiptTarget;
+
+  /// Native code posts a received receipt for each push to this target. It exists only while the
+  /// SDK may contact the server and the device is registered.
+  void _publishReceiptTarget() {
+    final api = _api;
+    final id = state.deviceId;
+    final target =
+        _initialized && _mayContactServer && api != null && id != null
+        ? ReceiptTarget(
+            apiUrl: api.baseUrl,
+            clientKey: api.clientKey,
+            deviceId: id,
+          )
+        : null;
+    if (target == _receiptTarget) return;
+    _receiptTarget = target;
+    unawaited(
+      _guard('setReceiptTarget', () => platform.setReceiptTarget(target)),
+    );
   }
 
   // Lifecycle.
@@ -530,6 +553,7 @@ class SignalpostEngine {
     if (newId != null) state.deviceId = newId;
     state.synced = body;
     await _saveState();
+    _publishReceiptTarget();
     _notifySubscription(previous);
     if (newId != id) _notifyUser();
     return const StepDone();

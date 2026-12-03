@@ -86,4 +86,8 @@ class MethodChannelPlatform implements SignalpostPlatform {
   @override
   Future<void> removeGroupedNotifications(String group) => _methods
       .invokeMethod<void>('removeGroupedNotifications', {'group': group});
+
+  @override
+  Future<void> setReceiptTarget(ReceiptTarget? target) =>
+      _methods.invokeMethod<void>('setReceiptTarget', target?.toMap());
 }

@@ -200,6 +200,48 @@ void main() {
     });
   });
 
+  const target = ReceiptTarget(
+    apiUrl: 'https://push.test',
+    clientKey: 'pk_test',
+    deviceId: 'dev-1',
+  );
+
+  test('native receipt posting gets the device once it is registered', () {
+    fakeAsync((async) {
+      final h = Harness()..init();
+      settle(async);
+      h.engine.login('emp_1');
+      settle(async);
+      expect(h.platform.receiptTargets, [target]);
+
+      final again = Harness(store: h.store)..init();
+      async.flushMicrotasks();
+      expect(
+        again.platform.receiptTargets,
+        [target],
+        reason: 'a restart hands native the stored device before any request',
+      );
+    });
+  });
+
+  test('native receipt posting follows consent', () {
+    fakeAsync((async) {
+      final h = Harness();
+      h.engine.setConsentRequired(true);
+      h.init();
+      async.elapse(const Duration(hours: 1));
+      expect(h.platform.receiptTargets, isEmpty);
+
+      h.engine.setConsentGiven(true);
+      settle(async);
+      expect(h.platform.receiptTargets, [target]);
+
+      h.engine.setConsentGiven(false);
+      settle(async);
+      expect(h.platform.receiptTargets, [target, null]);
+    });
+  });
+
   test('a click posts one open per notification, even across restarts', () {
     fakeAsync((async) {
       final h = Harness()..init();

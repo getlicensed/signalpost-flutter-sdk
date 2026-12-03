@@ -76,6 +76,9 @@ public class SignalpostFlutterPlugin: NSObject, FlutterPlugin, FlutterStreamHand
       result(nil)
     case "removeNotification", "removeGroupedNotifications":
       result(nil)
+    case "setReceiptTarget":
+      SignalpostReceipts.saveTarget(call.arguments as? [String: Any])
+      result(nil)
     default:
       result(FlutterMethodNotImplemented)
     }
@@ -153,6 +156,7 @@ public class SignalpostFlutterPlugin: NSObject, FlutterPlugin, FlutterStreamHand
     fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
   ) -> Bool {
     // A visible push in the foreground also reaches willPresent, which sends `foreground` instead.
+    if Self.isOurs(userInfo) { SignalpostReceipts.post(userInfo: userInfo) }
     let aps = userInfo["aps"] as? [String: Any]
     let visible = aps?["alert"] != nil
     if !(visible && application.applicationState == .active) {
@@ -172,6 +176,7 @@ public class SignalpostFlutterPlugin: NSObject, FlutterPlugin, FlutterStreamHand
     DispatchQueue.main.async {
       if self.presenter.presentReposted(notification, complete: completionHandler) { return }
       let userInfo = notification.request.content.userInfo
+      if Self.isOurs(userInfo) { SignalpostReceipts.post(userInfo: userInfo) }
       if !Self.isOurs(userInfo),
         self.previousDelegate?.userNotificationCenter?(
           center, willPresent: notification, withCompletionHandler: completionHandler) != nil

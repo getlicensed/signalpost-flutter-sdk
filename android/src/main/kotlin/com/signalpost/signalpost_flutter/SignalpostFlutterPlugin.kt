@@ -154,6 +154,17 @@ class SignalpostFlutterPlugin :
                     NotificationDisplay.removeGroup(context, call.argument<String>("group")!!)
                     result.success(null)
                 }
+                "setReceiptTarget" -> {
+                    val target = (call.arguments as? Map<*, *>)?.let { args ->
+                        ReceiptTarget(
+                            apiUrl = args["apiUrl"] as String,
+                            clientKey = args["clientKey"] as String,
+                            deviceId = args["deviceId"] as String,
+                        )
+                    }
+                    Store.saveReceiptTarget(context, target)
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         } catch (t: Throwable) {

@@ -17,10 +17,24 @@ class SignalpostMessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(remote: RemoteMessage) {
+        val message = try {
+            PushMessage.from(remote, packageName)
+        } catch (t: Throwable) {
+            Log.e(TAG, "Could not read a push message", t)
+            return
+        }
+        val receipt = try {
+            Receipts.send(this, message)
+        } catch (t: Throwable) {
+            Log.e(TAG, "Could not start the received receipt", t)
+            null
+        }
         try {
-            handle(PushMessage.from(remote, packageName))
+            handle(message)
         } catch (t: Throwable) {
             Log.e(TAG, "Could not handle a push message", t)
+        } finally {
+            Receipts.await(receipt)
         }
     }
 

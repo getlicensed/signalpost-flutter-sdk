@@ -10,7 +10,7 @@ foreground, background and tap events to the signalpost_flutter Dart package.
   s.license          = { :file => '../LICENSE' }
   s.author           = 'Signalpost'
   s.source           = { :path => '.' }
-  s.source_files     = 'Classes/**/*'
+  s.source_files     = 'Classes/**/*', 'ServiceExtension/SignalpostReceipts.swift'
   s.dependency 'Flutter'
   s.platform         = :ios, '13.0'
   s.frameworks       = 'UserNotifications'
