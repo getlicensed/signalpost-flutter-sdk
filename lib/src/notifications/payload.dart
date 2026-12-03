@@ -20,6 +20,9 @@ abstract final class ReservedKeys {
   static const visibility = 'signalpost_visibility';
   static const groupMessage = 'signalpost_group_message';
 
+  /// iOS badge increment, applied by the Notification Service Extension.
+  static const badgeIncrement = 'signalpost_badge_increment';
+
   static const all = {
     notificationId,
     url,
@@ -35,6 +38,7 @@ abstract final class ReservedKeys {
     sound,
     visibility,
     groupMessage,
+    badgeIncrement,
   };
 }
 

@@ -25,7 +25,7 @@ A send (`POST /v1/notifications`) maps to the device payload as follows. With `a
 | `ios.category` | `aps.category` | not sent |
 | `ios.interruption_level` | `aps.interruption-level` (`passive`, `active`, `time-sensitive`, `critical`) | not sent |
 | `ios.relevance_score` | `aps.relevance-score` (0 to 1) | not sent |
-| `ios.badge_type`, `ios.badge_count` | `set`: `aps.badge` = count (0 or more). `increase`: top-level integer `signalpost_badge_increment` = count (negative to decrement), and no `aps.badge`. APNs has no increment, so the SDK's Notification Service Extension must add it to a badge count it keeps. `none`: no badge. | not sent |
+| `ios.badge_type`, `ios.badge_count` | `set`: `aps.badge` = count (0 or more). `increase`: top-level integer `signalpost_badge_increment` = count (negative to decrement), and no `aps.badge`. APNs has no increment, so the SDK's Notification Service Extension adds it to the badge count it keeps (see "Badge increment" below). `none`: no badge. | not sent |
 | `ios.sound` | `aps.sound` | not sent |
 | `android.channel_id` | not sent | `android.notification.channel_id` |
 | `android.color` | not sent | `android.notification.color` (accent colour, `#RRGGBB`) |
@@ -122,6 +122,7 @@ The SDK reads these keys from `data`. It removes them from `notification.additio
 | `signalpost_url` | A URL or deep link | Given to click listeners as `event.result.url`. The SDK does not open it. When absent, the SDK uses `deep_link`, the key the console composer's "Deep link" field writes, and leaves `deep_link` in `additionalData`. |
 | `signalpost_buttons` | JSON array, at most 3: `[{"id":"approve","text":"Approve","url":"hrms://leave/88"}]` | Action buttons. Android adds them when the SDK builds the notification. iOS adds them in the Notification Service Extension, which runs because the server sets `mutable-content` on every visible push. The tapped `id` is `event.result.actionId`, and a button `url` replaces `signalpost_url` for that tap. |
 | `signalpost_group` | String | Android notification group. iOS uses `ios.thread_id` instead. |
+| `signalpost_badge_increment` | Integer, top level of the APNs payload | Badge increment (see "Badge increment"). |
 | `signalpost_title`, `signalpost_body`, `signalpost_image`, `signalpost_channel`, `signalpost_color`, `signalpost_icon`, `signalpost_large_icon`, `signalpost_sound`, `signalpost_visibility`, `signalpost_group_message` | Strings | Android data-only display keys (above). |
 
 ## Parsed shape
@@ -160,3 +161,12 @@ It posts once per notification id (the latest 200 ids are remembered), does not 
 - iOS: the Notification Service Extension, for every visible push (the server sets `mutable-content` on each), when the app and the extension share the App Group (README, "Notification Service Extension"). The plugin also posts for pushes it sees while running: `willPresent` in the foreground and background `content-available` pushes.
 
 The console's Received count therefore counts SDK devices only, and on Android only `sdk` delivery or foreground pushes.
+
+## Badge increment
+
+`ios.badge_type: increase` with `ios.badge_count: n` sends the top-level integer `signalpost_badge_increment: n` and no `aps.badge`. The Notification Service Extension keeps the badge count in the App Group's defaults (key `signalpost.badge`):
+
+- For a push with `aps.badge` (a `set` push), it stores that number. iOS shows the badge as sent.
+- For a push with `signalpost_badge_increment`, it adds the increment to the stored count, keeps the result at 0 or more, stores it, and sets it as the notification's badge.
+
+`clearAll()` sets the badge and the stored count to 0. The extension cannot read the real badge, so a badge your app sets another way, for example through another plugin, is not seen, and the next increment starts from the last count the SDK stored. Without the App Group, or without the extension, an increment push leaves the badge unchanged.

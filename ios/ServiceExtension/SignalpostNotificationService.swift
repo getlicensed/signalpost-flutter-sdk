@@ -2,8 +2,8 @@ import Foundation
 import UserNotifications
 
 /// Notification Service Extension base class for Signalpost pushes.
-/// It attaches `image_url`, turns `signalpost_buttons` into a notification category, and posts the received
-/// receipt through `SignalpostReceipts`. Subclass it in the app's extension target; see NotificationService.swift.
+/// It attaches `image_url`, turns `signalpost_buttons` into a notification category, applies a badge increment
+/// through `SignalpostBadge`, and posts the received receipt through `SignalpostReceipts`. Subclass it in the app's extension target; see NotificationService.swift.
 open class SignalpostNotificationService: UNNotificationServiceExtension {
   struct Button: Equatable {
     let id: String
@@ -42,6 +42,9 @@ open class SignalpostNotificationService: UNNotificationServiceExtension {
     }
 
     let userInfo = content.userInfo
+    if let badge = SignalpostBadge.apply(userInfo: userInfo) {
+      content.badge = NSNumber(value: badge)
+    }
     let group = DispatchGroup()
 
     let receipt = DispatchGroup()

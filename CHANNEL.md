@@ -14,7 +14,7 @@ Dart calls native. Every argument map uses string keys.
 | `canRequestPermission` | none | bool: the system prompt can still be shown |
 | `completeForegroundDisplay` | `{handle: String, display: bool}` | null. Answers a `foreground` event. |
 | `displayNotification` | `{handle: String}` | null. Shows a foreground notification that was held back earlier. |
-| `clearAll` | none | null. Removes delivered notifications. iOS also sets the badge to 0. |
+| `clearAll` | none | null. Removes delivered notifications. iOS also sets the badge, and the badge count the service extension keeps for increments, to 0. |
 | `removeNotification` | `{id: int}` | null. Android only; iOS no-ops. |
 | `removeGroupedNotifications` | `{group: String}` | null. Android only; iOS no-ops. |
 | `setReceiptTarget` | `{apiUrl: String, clientKey: String, deviceId: String}`, or null to clear | null. Native stores it (Android shared preferences, iOS App Group defaults) and posts `POST /v1/events/received` to it for each Signalpost push, without Dart. Dart sends it when the device id first exists or changes, and null while consent is missing. |

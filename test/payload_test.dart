@@ -132,6 +132,23 @@ void main() {
     }, reason: 'every signalpost_* display key is reserved');
   });
 
+  test('an iOS badge increment stays out of additionalData', () {
+    final n = parsePayload({
+      'format': 'apns',
+      'userInfo': {
+        'aps': {
+          'alert': {'body': 'b'},
+          'mutable-content': 1,
+        },
+        'signalpost_badge_increment': 2,
+        'signalpost_notification_id': id,
+        'k': 'v',
+      },
+    });
+    expect(n.additionalData, {'k': 'v'});
+    expect(n.badge, isNull, reason: 'the push sets no absolute badge');
+  });
+
   test('a tap on a notification the system showed carries only data', () {
     final n = parsePayload({
       'format': 'fcm',

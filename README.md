@@ -77,7 +77,7 @@ iOS shows images and Signalpost action buttons only when a Notification Service 
 
 The extension downloads `image_url` (20 second limit) and attaches it. For `signalpost_buttons` it registers a category for those buttons, with SF Symbol icons on iOS 15 and later, and applies it. The server sets `mutable-content` on every visible push, so the extension runs for each one, with or without an image or buttons. If the download is slow, iOS shows the push without the image. A push with buttons uses the buttons' category instead of the request's `ios.category`.
 
-The extension also posts the received receipt (PAYLOAD.md, "Received receipts"). It waits at most 2 seconds for it after the image and buttons are ready. Without the App Group it posts nothing, and the console's Received count includes only pushes the running app saw.
+For `ios.badge_type: increase` it adds the increment to a badge count it keeps in the App Group, since APNs cannot increment (PAYLOAD.md, "Badge increment"). The extension also posts the received receipt (PAYLOAD.md, "Received receipts"). It waits at most 2 seconds for it after the image and buttons are ready. Without the App Group it posts nothing, and the console's Received count includes only pushes the running app saw.
 
 ## Android setup
 

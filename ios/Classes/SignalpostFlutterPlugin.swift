@@ -87,6 +87,7 @@ public class SignalpostFlutterPlugin: NSObject, FlutterPlugin, FlutterStreamHand
   private func clearAll() {
     let center = UNUserNotificationCenter.current()
     center.removeAllDeliveredNotifications()
+    SignalpostBadge.store(0)
     if #available(iOS 16.0, *) {
       center.setBadgeCount(0, withCompletionHandler: nil)
     } else {

@@ -92,3 +92,40 @@ public enum SignalpostReceipts {
     return true
   }
 }
+
+/// Applies `ios.badge_type: increase`. APNs cannot increment a badge, so the server sends the top-level integer
+/// `signalpost_badge_increment` and the Notification Service Extension adds it to a count kept in the App Group's
+/// defaults. A push with `aps.badge` and the app's `clearAll` overwrite that count, so increments start from them.
+public enum SignalpostBadge {
+  static let countKey = "signalpost.badge"
+  static let incrementKey = "signalpost_badge_increment"
+
+  private static let lock = NSLock()
+
+  /// Records the badge a push sets, or returns the badge an increment push should show (0 or more).
+  /// Returns nil, leaving the badge as sent, for other pushes and when there is no App Group.
+  static func apply(userInfo: [AnyHashable: Any], defaults: UserDefaults? = SignalpostReceipts.defaults) -> Int? {
+    guard let defaults = defaults else { return nil }
+    if let set = (userInfo["aps"] as? [String: Any])?["badge"] as? Int {
+      store(set, in: defaults)
+      return nil
+    }
+    guard let increment = userInfo[incrementKey] as? Int else { return nil }
+    lock.lock()
+    defer { lock.unlock() }
+    let badge = max(0, defaults.integer(forKey: countKey) + increment)
+    defaults.set(badge, forKey: countKey)
+    return badge
+  }
+
+  /// Records a badge the app set, so the next increment starts from it.
+  public static func store(_ badge: Int) {
+    store(badge, in: SignalpostReceipts.defaults)
+  }
+
+  static func store(_ badge: Int, in defaults: UserDefaults?) {
+    lock.lock()
+    defer { lock.unlock() }
+    defaults?.set(max(0, badge), forKey: countKey)
+  }
+}
