@@ -1,0 +1,55 @@
+# Dart and native contract
+
+The Dart layer talks to the native layer over one method channel and one event channel. `lib/src/platform/method_channel_platform.dart` is the Dart side, and `test/method_channel_platform_test.dart` pins it. Change all three sides together.
+
+## Method channel `signalpost_flutter`
+
+Dart calls native. Every argument map uses string keys.
+
+| Method | Arguments | Returns |
+| --- | --- | --- |
+| `initialize` | none | `DeviceInfo` map (below). Also starts push registration: iOS calls `registerForRemoteNotifications`, Android asks Firebase for the token. The token arrives as a `token` event. |
+| `getPermission` | none | permission string |
+| `requestPermission` | `{provisional: bool, fallbackToSettings: bool}` | permission string after the prompt. With `fallbackToSettings` and the permission already denied, native opens the app's notification settings and returns the current status. `provisional` is iOS only. |
+| `canRequestPermission` | none | bool: the system prompt can still be shown |
+| `completeForegroundDisplay` | `{handle: String, display: bool}` | null. Answers a `foreground` event. |
+| `displayNotification` | `{handle: String}` | null. Shows a foreground notification that was held back earlier. |
+| `clearAll` | none | null. Removes delivered notifications. iOS also sets the badge to 0. |
+| `removeNotification` | `{id: int}` | null. Android only; iOS no-ops. |
+| `removeGroupedNotifications` | `{group: String}` | null. Android only; iOS no-ops. |
+
+Permission strings: `granted`, `denied`, `provisional`, `not_determined`.
+
+`DeviceInfo` map:
+
+| Key | Type | Example |
+| --- | --- | --- |
+| `platform` | `ios` or `android` | `android` |
+| `provider` | `apns` or `fcm` | `fcm` |
+| `osVersion` | String | `15` |
+| `deviceModel` | String | `Pixel 8` |
+| `appVersion` | String | `3.4.1` |
+| `language` | BCP-47 String | `en-GB` |
+| `timezone` | IANA String | `Europe/London` |
+| `country` | ISO 3166-1 alpha-2 or null | `GB` |
+| `permission` | permission string | `granted` |
+| `token` | String or null | last known push token |
+
+## Event channel `signalpost_flutter/events`
+
+Native sends events to Dart. Each event is a map with a `type`. Native buffers events until Dart listens, so a click that launched the app is not lost.
+
+| `type` | Other keys | When |
+| --- | --- | --- |
+| `token` | `token: String` | A push token arrived or changed. |
+| `permission` | `permission: String` | The permission changed, including after the user returns from Settings. |
+| `foreground` | `handle: String`, `payload: Payload` | A push arrived while the app is in the foreground. Native waits for `completeForegroundDisplay`, at most 5 seconds on Android and 25 seconds on iOS, then shows it. |
+| `received` | `payload: Payload` | A push reached the app in the background (Android messaging service, iOS `didReceiveRemoteNotification`). |
+| `click` | `payload: Payload`, `actionId: String?` | The user tapped a notification or one of its buttons, including the tap that launched the app. |
+
+`Payload` map:
+
+- iOS: `{format: "apns", userInfo: {...}}`, the raw `userInfo` dictionary.
+- Android: `{format: "fcm", data: {String: String}, notification: {title, body, image, channelId, color, icon, sound}?, collapseKey: String?, messageId: String?, androidNotificationId: int?}`. For a tap on a notification the system showed, `data` holds the intent extras without the `google.` and `gcm.` keys, and `notification` is null.
+
+Dart parses `Payload` with `lib/src/notifications/payload.dart`, following `PAYLOAD.md`.

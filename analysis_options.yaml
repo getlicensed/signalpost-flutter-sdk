@@ -1,0 +1,6 @@
+include: package:flutter_lints/flutter.yaml
+
+linter:
+  rules:
+    # The public API uses capitalised static namespaces (Signalpost.Notifications, Signalpost.User).
+    non_constant_identifier_names: false
