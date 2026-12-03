@@ -286,6 +286,25 @@ void main() {
   );
 
   test(
+    'an event restored ahead of any device sync registers the device itself',
+    () {
+      fakeAsync((async) {
+        final h = Harness();
+        h.store.write(
+          'signalpost.queue',
+          '[{"op":"event","name":"left_over","value":null,"at":"2026-11-30T09:00:00.000Z"}]',
+        );
+        h.init();
+        settle(async);
+        expect(h.server.paths.take(2), [
+          'PUT /v1/devices',
+          'POST /v1/events/custom',
+        ]);
+      });
+    },
+  );
+
+  test(
     'works offline: retries with backoff and flushes in order when back online',
     () {
       fakeAsync((async) {
