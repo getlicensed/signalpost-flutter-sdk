@@ -15,7 +15,10 @@ abstract final class ReservedKeys {
   static const channel = 'signalpost_channel';
   static const color = 'signalpost_color';
   static const icon = 'signalpost_icon';
+  static const largeIcon = 'signalpost_large_icon';
   static const sound = 'signalpost_sound';
+  static const visibility = 'signalpost_visibility';
+  static const groupMessage = 'signalpost_group_message';
 
   static const all = {
     notificationId,
@@ -28,15 +31,26 @@ abstract final class ReservedKeys {
     channel,
     color,
     icon,
+    largeIcon,
     sound,
+    visibility,
+    groupMessage,
   };
 }
 
 class NotificationButton {
-  const NotificationButton({required this.id, required this.text, this.url});
+  const NotificationButton({
+    required this.id,
+    required this.text,
+    this.icon,
+    this.url,
+  });
 
   final String id;
   final String text;
+
+  /// An Android drawable name or an iOS SF Symbol name.
+  final String? icon;
   final String? url;
 
   @override
@@ -193,7 +207,14 @@ List<NotificationButton> parseButtons(Object? raw) {
     final id = _string(m['id']);
     final text = _string(m['text']);
     if (id == null || text == null) continue;
-    out.add(NotificationButton(id: id, text: text, url: _string(m['url'])));
+    out.add(
+      NotificationButton(
+        id: id,
+        text: text,
+        icon: _string(m['icon']),
+        url: _string(m['url']),
+      ),
+    );
     if (out.length == 3) break;
   }
   return out;

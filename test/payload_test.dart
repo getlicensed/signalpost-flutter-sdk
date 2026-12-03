@@ -90,23 +90,46 @@ void main() {
     }
   });
 
-  test('Android data-only display keys fill the notification', () {
+  test('an Android data-only push reads every signalpost_* key', () {
     final n = parsePayload({
       'format': 'fcm',
       'data': {
+        'signalpost_notification_id': id,
         'signalpost_title': 'Leave approved',
         'signalpost_body': 'Enjoy',
         'signalpost_image': 'https://cdn.example.com/x.png',
         'signalpost_channel': 'hr',
-        'signalpost_notification_id': id,
+        'signalpost_color': '#1F6FEB',
+        'signalpost_icon': 'ic_stat_leave',
+        'signalpost_large_icon': 'https://cdn.example.com/avatar.png',
+        'signalpost_sound': 'chime',
+        'signalpost_visibility': 'private',
+        'signalpost_group': 'leave',
+        'signalpost_group_message': r'$[notif_count] leave updates',
+        'signalpost_url': 'hrms://leave/88',
+        'signalpost_buttons':
+            '[{"id":"view","text":"View","icon":"ic_view","url":"hrms://leave/88/view"}]',
         'k': 'v',
       },
+      'collapseKey': null,
     });
     expect(
-      [n.title, n.body, n.imageUrl],
-      ['Leave approved', 'Enjoy', 'https://cdn.example.com/x.png'],
+      [n.title, n.body, n.imageUrl, n.sound, n.group, n.launchUrl],
+      [
+        'Leave approved',
+        'Enjoy',
+        'https://cdn.example.com/x.png',
+        'chime',
+        'leave',
+        'hrms://leave/88',
+      ],
     );
-    expect(n.additionalData, {'k': 'v'});
+    expect(n.buttons.map((b) => [b.id, b.text, b.icon, b.url]), [
+      ['view', 'View', 'ic_view', 'hrms://leave/88/view'],
+    ]);
+    expect(n.additionalData, {
+      'k': 'v',
+    }, reason: 'every signalpost_* display key is reserved');
   });
 
   test('a tap on a notification the system showed carries only data', () {
