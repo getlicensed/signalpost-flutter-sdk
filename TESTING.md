@@ -76,6 +76,8 @@ Check each of these on the phone:
 | Paused foreground | On **Actions**, turn on **Pause foreground display**, then send with the app open. | No banner. The log shows "Foreground ... held back (paused)". |
 | Image | Send with an image URL. | Android shows the big picture when expanded. iOS shows it only with the service extension. |
 | Two taps | Send one push, tap it, send nothing else. | The report counts one open. |
+| Buttons | Add two buttons, one with a URL. | Both buttons show (iOS needs the service extension). Tapping the one with a URL logs "Clicked" with that URL. |
+| Opt out | On **Device**, select **Opt out**, then send. | No notification. The device id stays the same, and the console shows the device as "Unsubscribed in the app". **Opt in** turns it back on with the same id. |
 
 ## 7. Send an outcome
 
@@ -88,7 +90,7 @@ Outcomes appear in the console once the server supports them (phase 1). Before t
 ## 8. Check the report
 
 1. In the console, open **Messages**, then **Push**, and select the message you sent.
-2. Check that **Sent** is 1 for your device and **Opened** is 1 after you tapped it.
+2. Check that **Sent** is 1 for your device, **Received** is 1 once the phone got it, and **Opened** is 1 after you tapped it. Received needs the iOS App Group, or `sdk` Android delivery when the app was in the background.
 3. In the per-device results, find your device id. Its status is **opened**.
 
 ## 9. Consent (optional)

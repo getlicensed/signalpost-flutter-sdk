@@ -1,3 +1,11 @@
+## 0.2.0
+
+- `optOut` and `optIn` set `push_enabled` on the device instead of deleting it, so the device id, tags and user id stay. A `delete_device` left in a 0.1.0 queue is dropped.
+- Native code posts `POST /v1/events/received` once per push: the Android messaging service and the iOS Notification Service Extension, plus the iOS plugin for pushes it sees. iOS needs an App Group shared by Runner and the extension (new file `SignalpostReceipts.swift`).
+- Android draws data-only pushes (`android_delivery: sdk`) with a large icon, lock screen visibility, button icons, and a group summary from `signalpost_group_message`.
+- iOS buttons show SF Symbol icons on iOS 15 and later.
+- `NotificationButton.icon`, and the new data keys are reserved, so they stay out of `additionalData`.
+
 ## 0.1.0
 
 - First release: device registration and updates, offline operation queue, login and tags, permission and subscription observers, click and foreground listeners, open reporting, sessions and outcomes.

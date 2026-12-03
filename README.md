@@ -67,15 +67,17 @@ iOS shows images and Signalpost action buttons only when a Notification Service 
 
 1. In Xcode, choose **File > New > Target > Notification Service Extension**. Name it `NotificationService`. When Xcode asks to activate the scheme, choose **Cancel**.
 2. Set the extension's deployment target to the same iOS version as Runner.
-3. Delete the `NotificationService.swift` Xcode created. Add these two files from this package to the extension target (check only the extension in **Target Membership**):
+3. Delete the `NotificationService.swift` Xcode created. Add these three files from this package to the extension target (check only the extension in **Target Membership**):
    - `ios/ServiceExtension/SignalpostNotificationService.swift`
+   - `ios/ServiceExtension/SignalpostReceipts.swift`
    - `ios/ServiceExtension/NotificationService.swift`
 4. In the extension's `Info.plist`, check that `NSExtensionPrincipalClass` is `$(PRODUCT_MODULE_NAME).NotificationService`.
 5. In Runner's **Build Phases**, drag **Embed Foundation Extensions** above **Run Script** (the Flutter build script). Otherwise Xcode reports a dependency cycle.
+6. For received receipts, add the **App Groups** capability to both Runner and the extension, with the group `group.<Runner bundle id>.signalpost`, for example `group.com.example.hrms.signalpost`. To use another group name, set the `SignalpostAppGroup` string to it in both targets' `Info.plist`.
 
-The extension downloads `image_url` (20 second limit) and attaches it. For `signalpost_buttons` it registers a category for those buttons and applies it. If the download is slow, iOS shows the push without the image.
+The extension downloads `image_url` (20 second limit) and attaches it. For `signalpost_buttons` it registers a category for those buttons, with SF Symbol icons on iOS 15 and later, and applies it. The server sets `mutable-content` for every push with an image or buttons, so the extension runs for both. If the download is slow, iOS shows the push without the image. A push with buttons uses the buttons' category instead of the request's `ios.category`.
 
-The server sets `mutable-content` only when a push has an image. Until the server also sets it for `signalpost_buttons`, a push with buttons and no image shows no buttons on iOS. You can also use your own categories through the request's `ios.category`.
+The extension also posts the received receipt (PAYLOAD.md, "Received receipts"). It waits at most 2 seconds for it after the image and buttons are ready. Without the App Group it posts nothing, and the console's Received count includes only pushes the running app saw.
 
 ## Android setup
 
@@ -96,6 +98,8 @@ The server sets `mutable-content` only when a push has an image. Until the serve
 The small icon must be a white shape on a transparent background. Without it, Android uses the app icon, which often shows as a grey square.
 
 The plugin's manifest adds `INTERNET`, `POST_NOTIFICATIONS` and the messaging service, so you do not add them yourself.
+
+For buttons, large icons, group summaries and received receipts on every push, set **Android delivery** to `sdk` in the console (Settings, Push setup) or send `android_delivery: sdk`. The server then sends data-only messages that the SDK draws itself. With `notification`, Android draws background pushes without the SDK. See PAYLOAD.md, "Android data-only delivery".
 
 A push without an Android channel goes to a channel named "General" (`signalpost_default`), created on first use. A request's `android.channel_id` that the app has not created is created as "General" too, so create your channels at start-up if they need their own name or importance.
 
@@ -172,6 +176,7 @@ The server credits an outcome to a push the device opened (direct) or received (
 - Every call goes through a queue stored on the device. Calls run in order. A failed call is retried after 2 s, 4 s, 8 s and so on up to 5 minutes, or after the server's `Retry-After`. The queue survives restarts and offline periods.
 - Rapid tag, login and language changes become one `PATCH` with the full tag map.
 - A tap posts `/v1/events/opened` once per notification.
+- Each Signalpost push posts `/v1/events/received` once, from native code, so the console can count confirmed deliveries.
 - A session starts at launch and when the app returns after 30 seconds or more in the background (`POST /v1/devices/{id}/sessions`). Outcomes post `/v1/events/custom`. A server that answers 404 for these is treated as not supporting them, and the SDK carries on.
 
 ### Placeholders
@@ -216,7 +221,7 @@ Differences to know:
 
 - `initialize` takes the client key and your server URL as well as the app id.
 - Signalpost has no user record separate from the device. `login` sets the device's external user id, and the server finds a user's devices by that id.
-- Android shows image and button pushes built by the SDK only when the push is data-only. See "Android data-only display keys" in PAYLOAD.md.
+- Android shows buttons, large icons and group summaries built by the SDK only when the push is data-only (`android_delivery: sdk`). See "Android data-only delivery" in PAYLOAD.md.
 
 ## Troubleshooting
 
@@ -227,8 +232,9 @@ Differences to know:
 | Device registered but pushes never arrive | In the console, check the app's APNs key or Firebase credentials. iOS: a development build needs the APNs sandbox environment; TestFlight and App Store builds need production. |
 | Push arrives but no banner while the app is open | A foreground listener called `preventDefault()` and never called `display()`. |
 | No image on iOS | The Notification Service Extension is missing, or its target membership is wrong. |
-| No buttons on iOS | Same as images, and see the `mutable-content` note under iOS setup. |
-| No buttons or wrong icon on Android when the app is in the background | Android shows notification messages itself. Send the data-only form in PAYLOAD.md. |
+| No buttons on iOS | Same as images. |
+| Received count stays at 0 | iOS: the App Group is missing from Runner or the extension, or the names differ. Android: the app uses `notification` delivery and was in the background; use `sdk`. A server older than phase 2 answers 404 and the SDK ignores it. |
+| No buttons or wrong icon on Android when the app is in the background | Android shows notification messages itself. Use `android_delivery: sdk`. |
 | Grey square icon on Android | Set `com.signalpost.default_notification_icon` to a white-on-transparent drawable. |
 | A tap does nothing | Add a click listener. The SDK reports `event.result.url` but does not open it. |
 | Outcomes or sessions do not show in the console | The server may predate them; the log shows `server does not support ... (404)`. |

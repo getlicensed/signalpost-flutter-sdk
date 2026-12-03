@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'signalpost_flutter'
-  s.version          = '0.1.0'
+  s.version          = '0.2.0'
   s.summary          = 'Push notifications for Flutter apps on Signalpost.'
   s.description      = <<-DESC
 Registers the device with APNs, reports notification permission, and delivers

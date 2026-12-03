@@ -12,7 +12,7 @@ import 'state.dart';
 import 'storage.dart';
 import 'tracking.dart';
 
-const sdkVersion = '0.1.0';
+const sdkVersion = '0.2.0';
 
 typedef ApiFactory = SignalpostApi Function(String apiUrl, String clientKey);
 typedef Clock = DateTime Function();

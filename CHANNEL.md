@@ -17,6 +17,7 @@ Dart calls native. Every argument map uses string keys.
 | `clearAll` | none | null. Removes delivered notifications. iOS also sets the badge to 0. |
 | `removeNotification` | `{id: int}` | null. Android only; iOS no-ops. |
 | `removeGroupedNotifications` | `{group: String}` | null. Android only; iOS no-ops. |
+| `setReceiptTarget` | `{apiUrl: String, clientKey: String, deviceId: String}`, or null to clear | null. Native stores it (Android shared preferences, iOS App Group defaults) and posts `POST /v1/events/received` to it for each Signalpost push, without Dart. Dart sends it when the device id first exists or changes, and null while consent is missing. |
 
 Permission strings: `granted`, `denied`, `provisional`, `not_determined`.
 
@@ -53,3 +54,7 @@ Native sends events to Dart. Each event is a map with a `type`. Native buffers `
 - Android: `{format: "fcm", data: {String: String}, notification: {title, body, image, channelId, color, icon, sound}?, collapseKey: String?, messageId: String?, androidNotificationId: int?}`. For a tap on a notification the system showed, `data` holds the intent extras without the `google.` and `gcm.` keys, and `notification` is null.
 
 Dart parses `Payload` with `lib/src/notifications/payload.dart`, following `PAYLOAD.md`.
+
+## Received receipts
+
+The `received` event above is for Dart listeners only. The server receipt is native: `android/.../Receipts.kt` (called from the messaging service) and `ios/ServiceExtension/SignalpostReceipts.swift` (called from the service extension and from the plugin's `willPresent` and `didReceiveRemoteNotification`). Both post `{notification_id, device_id, received_at}` with `Authorization: Bearer <client key>`, once per notification id, keeping the latest 200 ids, with no retry. See PAYLOAD.md, "Received receipts".
