@@ -37,7 +37,7 @@ Permission strings: `granted`, `denied`, `provisional`, `not_determined`.
 
 ## Event channel `signalpost_flutter/events`
 
-Native sends events to Dart. Each event is a map with a `type`. Native buffers events until Dart listens, so a click that launched the app is not lost.
+Native sends events to Dart. Each event is a map with a `type`. Native buffers `token`, `permission` and `click` events until Dart listens, so a click that launched the app is not lost. Android drops `received` and `foreground` while no Dart listener is attached; it shows the notification itself instead.
 
 | `type` | Other keys | When |
 | --- | --- | --- |

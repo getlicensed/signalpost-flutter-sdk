@@ -77,8 +77,8 @@ The SDK reads these keys from `data`. It removes them from `notification.additio
 | Key | Value | Effect |
 | --- | --- | --- |
 | `signalpost_notification_id` | UUID, set by the server | Open reporting and click dedupe. Do not set it yourself. |
-| `signalpost_url` | A URL or deep link | Given to click listeners as `event.result.url`. The SDK does not open it. |
-| `signalpost_buttons` | JSON array, at most 3: `[{"id":"approve","text":"Approve","url":"hrms://leave/88"}]` | Action buttons. Android adds them when the SDK builds the notification. iOS adds them in the Notification Service Extension. The tapped `id` is `event.result.actionId`, and a button `url` replaces `signalpost_url` for that tap. |
+| `signalpost_url` | A URL or deep link | Given to click listeners as `event.result.url`. The SDK does not open it. When absent, the SDK uses `deep_link`, the key the console composer's "Deep link" field writes, and leaves `deep_link` in `additionalData`. |
+| `signalpost_buttons` | JSON array, at most 3: `[{"id":"approve","text":"Approve","url":"hrms://leave/88"}]` | Action buttons. Android adds them when the SDK builds the notification. iOS adds them in the Notification Service Extension, which runs only when the push has `mutable-content`; the server sets that only for pushes with an image today. The tapped `id` is `event.result.actionId`, and a button `url` replaces `signalpost_url` for that tap. |
 | `signalpost_group` | String | Android notification group. iOS uses `ios.thread_id` instead. |
 
 ### Android data-only display keys
@@ -106,7 +106,7 @@ Both platforms parse into one `SignalpostNotification`:
 | `title`, `body` | `aps.alert.title`, `aps.alert.body` (or `aps.alert` as a string body) | `notification.title/body`, else `data.signalpost_title/body` |
 | `subtitle` | `aps.alert.subtitle` | null |
 | `imageUrl` | `image_url` | `notification.image`, else `data.signalpost_image` |
-| `launchUrl` | `signalpost_url` | `data.signalpost_url` |
+| `launchUrl` | `signalpost_url`, else `deep_link` | `data.signalpost_url`, else `data.deep_link` |
 | `buttons` | `signalpost_buttons` | `data.signalpost_buttons` |
 | `collapseId` | not in the payload | `collapse_key` |
 | `group` | `aps.thread-id` | `data.signalpost_group` |

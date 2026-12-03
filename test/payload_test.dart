@@ -134,6 +134,26 @@ void main() {
     );
   });
 
+  test(
+    'the console composer\'s deep_link is the launch URL when signalpost_url is absent',
+    () {
+      for (final format in ['apns', 'fcm']) {
+        final keys = {'deep_link': 'hrms://from-console'};
+        final n = parsePayload(
+          format == 'apns'
+              ? {'format': 'apns', 'userInfo': keys}
+              : {'format': 'fcm', 'data': keys},
+        );
+        expect(n.launchUrl, 'hrms://from-console', reason: format);
+        expect(
+          n.additionalData,
+          keys,
+          reason: 'deep_link stays visible to the app',
+        );
+      }
+    },
+  );
+
   test('malformed buttons are skipped and at most three are kept', () {
     expect(parseButtons('not json'), isEmpty);
     expect(parseButtons('{"id":"a"}'), isEmpty);

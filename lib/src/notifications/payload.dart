@@ -4,6 +4,9 @@ import 'dart:convert';
 abstract final class ReservedKeys {
   static const notificationId = 'signalpost_notification_id';
   static const url = 'signalpost_url';
+
+  /// The console composer's "Deep link" field. Read when `signalpost_url` is absent; not removed.
+  static const consoleDeepLink = 'deep_link';
   static const buttons = 'signalpost_buttons';
   static const group = 'signalpost_group';
   static const title = 'signalpost_title';
@@ -135,7 +138,9 @@ SignalpostNotification _parseApns(Map<Object?, Object?> payload) {
     subtitle: _string(alertMap['subtitle']),
     body: alert is String ? alert : _string(alertMap['body']),
     imageUrl: _string(userInfo['image_url']),
-    launchUrl: _string(userInfo[ReservedKeys.url]),
+    launchUrl:
+        _string(userInfo[ReservedKeys.url]) ??
+        _string(userInfo[ReservedKeys.consoleDeepLink]),
     buttons: parseButtons(userInfo[ReservedKeys.buttons]),
     group: _string(aps['thread-id']),
     category: _string(aps['category']),
@@ -156,7 +161,9 @@ SignalpostNotification _parseFcm(Map<Object?, Object?> payload) {
     title: _string(n['title']) ?? _string(data[ReservedKeys.title]),
     body: _string(n['body']) ?? _string(data[ReservedKeys.body]),
     imageUrl: _string(n['image']) ?? _string(data[ReservedKeys.image]),
-    launchUrl: _string(data[ReservedKeys.url]),
+    launchUrl:
+        _string(data[ReservedKeys.url]) ??
+        _string(data[ReservedKeys.consoleDeepLink]),
     buttons: parseButtons(data[ReservedKeys.buttons]),
     collapseId: _string(payload['collapseKey']),
     group: _string(data[ReservedKeys.group]),
