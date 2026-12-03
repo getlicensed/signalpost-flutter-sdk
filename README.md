@@ -180,6 +180,7 @@ The server credits an outcome to a push the device opened (direct) or received (
 - A tap posts `/v1/events/opened` once per notification.
 - Each Signalpost push posts `/v1/events/received` once, from native code, so the console can count confirmed deliveries.
 - A session starts at launch and when the app returns after 30 seconds or more in the background (`POST /v1/devices/{id}/sessions`). Outcomes post `/v1/events/custom`. A server that answers 404 for these is treated as not supporting them, and the SDK carries on.
+- The device's time zone and its sessions are what the server's per-user delivery uses: local-time delivery sends at a time of day on the device's own clock, and intelligent delivery at the hour the device is most often in use.
 
 ### Placeholders
 
