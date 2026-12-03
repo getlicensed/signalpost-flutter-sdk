@@ -62,6 +62,8 @@ internal object NotificationDisplay {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
 
         accentColor(context, message.color)?.let(builder::setColor)
+        visibility(message.visibility)?.let(builder::setVisibility)
+        message.largeIcon?.let { largeIcon(context, it) }?.let { builder.setLargeIcon(it) }
 
         val picture = message.image?.let(::downloadImage)
         when {
@@ -80,12 +82,61 @@ internal object NotificationDisplay {
         message.group?.let(builder::setGroup)
         openIntent(context, message, actionId = null)?.let(builder::setContentIntent)
         for (button in message.buttons) {
-            builder.addAction(0, button.text, openIntent(context, message, button.id))
+            builder.addAction(drawable(context, button.icon), button.text, openIntent(context, message, button.id))
         }
 
         val tag = message.collapseKey
         if (tag != null) cancelTagged(context, tag)
         manager.notify(tag, message.androidNotificationId, builder.build())
+        message.group?.let { showGroupSummary(context, message, it, channelId) }
+    }
+
+    /**
+     * Android stacks notifications of one group under a summary only when the app posts one. The summary text is
+     * `signalpost_group_message` with `$[notif_count]` replaced by the number of notifications in the group.
+     */
+    @SuppressLint("MissingPermission")
+    private fun showGroupSummary(context: Context, message: PushMessage, group: String, channelId: String) {
+        val summaryId = summaryId(group)
+        val count = active(context).count { it.notification.group == group && it.id != summaryId }
+        if (count < 2) return
+        val builder = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(smallIcon(context, message.icon))
+            .setGroup(group)
+            .setGroupSummary(true)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+        accentColor(context, message.color)?.let(builder::setColor)
+        visibility(message.visibility)?.let(builder::setVisibility)
+        message.groupMessage?.replace("\$[notif_count]", count.toString())?.let { text ->
+            builder.setContentText(text).setStyle(NotificationCompat.InboxStyle().setSummaryText(text))
+        }
+        launchIntent(context)?.let(builder::setContentIntent)
+        NotificationManagerCompat.from(context).notify(summaryId, builder.build())
+    }
+
+    private fun summaryId(group: String) = "signalpost_group:$group".hashCode()
+
+    private fun visibility(value: String?): Int? = when (value) {
+        "public" -> NotificationCompat.VISIBILITY_PUBLIC
+        "private" -> NotificationCompat.VISIBILITY_PRIVATE
+        "secret" -> NotificationCompat.VISIBILITY_SECRET
+        else -> null
+    }
+
+    /** `signalpost_large_icon` is an HTTPS image URL or a drawable name. */
+    private fun largeIcon(context: Context, value: String): Bitmap? {
+        if (value.contains("://")) return downloadImage(value)
+        val id = drawable(context, value)
+        return if (id == 0) null else BitmapFactory.decodeResource(context.resources, id)
+    }
+
+    /** A drawable or mipmap resource id by name, or 0. */
+    private fun drawable(context: Context, name: String?): Int {
+        if (name.isNullOrEmpty()) return 0
+        val res = context.resources
+        return res.getIdentifier(name, "drawable", context.packageName)
+            .takeIf { it != 0 } ?: res.getIdentifier(name, "mipmap", context.packageName)
     }
 
     fun clearAll(context: Context) = NotificationManagerCompat.from(context).cancelAll()
@@ -125,12 +176,8 @@ internal object NotificationDisplay {
     }
 
     private fun smallIcon(context: Context, name: String?): Int {
-        if (!name.isNullOrEmpty()) {
-            val res = context.resources
-            val id = res.getIdentifier(name, "drawable", context.packageName)
-                .takeIf { it != 0 } ?: res.getIdentifier(name, "mipmap", context.packageName)
-            if (id != 0) return id
-        }
+        val id = drawable(context, name)
+        if (id != 0) return id
         val meta = metaData(context)?.getInt(META_ICON, 0) ?: 0
         return if (meta != 0) meta else context.applicationInfo.icon
     }
@@ -163,6 +210,17 @@ internal object NotificationDisplay {
         context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA).metaData
     } catch (e: Exception) {
         null
+    }
+
+    /** Opens the app without reporting a click, for the group summary. */
+    private fun launchIntent(context: Context): PendingIntent? {
+        val intent = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
+        return PendingIntent.getActivity(
+            context,
+            requestCodes.incrementAndGet(),
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
     }
 
     /** Goes straight to the launcher activity: Android 12+ forbids starting activities from a broadcast trampoline. */

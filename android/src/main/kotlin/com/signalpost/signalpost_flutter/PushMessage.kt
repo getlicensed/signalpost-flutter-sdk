@@ -25,7 +25,7 @@ internal data class NotificationFields(
     )
 }
 
-internal data class Button(val id: String, val text: String)
+internal data class Button(val id: String, val text: String, val icon: String?)
 
 /** One FCM message, with the display fields resolved from the notification block or the `signalpost_*` data keys. */
 internal class PushMessage(
@@ -41,7 +41,10 @@ internal class PushMessage(
     val color: String? get() = notification?.color ?: data["signalpost_color"]
     val icon: String? get() = notification?.icon ?: data["signalpost_icon"]
     val sound: String? get() = notification?.sound ?: data["signalpost_sound"]
+    val largeIcon: String? get() = data["signalpost_large_icon"]
+    val visibility: String? get() = data["signalpost_visibility"]
     val group: String? get() = data["signalpost_group"]
+    val groupMessage: String? get() = data["signalpost_group_message"]
 
     val isSilent: Boolean
         get() = notification == null && data["signalpost_title"] == null && data["signalpost_body"] == null
@@ -56,7 +59,7 @@ internal class PushMessage(
                 val o = array.optJSONObject(i) ?: return@mapNotNull null
                 val id = o.optString("id").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                 val text = o.optString("text").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-                Button(id, text)
+                Button(id, text, o.optString("icon").takeIf { it.isNotEmpty() })
             }.take(3)
         }.getOrDefault(emptyList())
 
