@@ -1,0 +1,122 @@
+# Testing the SDK with Signalpost Tester
+
+This guide is for a tester who checks push notifications on a real phone. You do not need to write code. A developer does the build steps marked **(developer)** once.
+
+You need:
+
+- A Signalpost console you can sign in to, with an app whose APNs key (iOS) or Firebase credentials (Android) are uploaded.
+- An iPhone or an Android phone.
+- For iOS: a Mac with Xcode, and an Apple developer account that can sign the app. For Android: a Firebase project with an Android app for the package `com.signalpost.tester`.
+
+## 1. Get a client key from the console
+
+1. Sign in to the console and open the app you want to test.
+2. Open **Settings**, then **API keys & IDs**.
+3. Note the **App ID**, for example `hrms`.
+4. Select **Add API key**. Choose kind **Client**, name it `tester-<your name>`, and select **Create key**.
+5. Copy the key now. It starts with `pk_` and is shown only once. Keep it in your password manager.
+
+Never use a **Server** key (`sk_`) in the tester app. A server key can send pushes to every user.
+
+## 2. Install the app on Android (developer, then tester)
+
+1. **(developer)** Download `google-services.json` for `com.signalpost.tester` from Firebase and put it in `sdk/flutter/example/android/app/`.
+2. **(developer)** Build and install:
+
+   ```sh
+   cd sdk/flutter/example
+   flutter build apk --debug
+   adb install build/app/outputs/flutter-apk/app-debug.apk
+   ```
+
+   Or send the APK file to the tester, who opens it on the phone and allows the install.
+3. Open **Signalpost Tester** on the phone.
+
+## 3. Install the app on iOS (developer, then tester)
+
+1. **(developer)** Open `sdk/flutter/example/ios/Runner.xcworkspace` in Xcode (run `flutter pub get` and `pod install` in `example/ios` first).
+2. **(developer)** Select the Runner target. Under **Signing & Capabilities**, choose your team and, if needed, change the bundle id from `com.signalpost.tester` to one your team owns. Upload an APNs key for that bundle id in the console.
+3. **(developer)** For images and buttons, add the Notification Service Extension as described in README.md, "Notification Service Extension".
+4. **(developer)** Connect the iPhone and run `flutter run --release`, or archive and distribute through TestFlight. A build from Xcode uses the APNs sandbox; set the console's APNs environment to match.
+5. Open **Signalpost Tester** on the iPhone.
+
+## 4. Connect the app
+
+1. Open the **Settings** tab.
+2. Enter the **API URL** (for example `https://push.example.com`), the **App id** and the **Client key**.
+3. Leave **Require consent** off unless you are testing consent.
+4. Select **Save**. Close the app fully (swipe it away), then open it again.
+5. Open the **Actions** tab and select **Request permission**. Allow notifications.
+6. Open the **Device** tab. Within a few seconds you see a **Device id**, a **Push token**, permission `granted` and opted in `yes`.
+7. Select the copy button next to **Device id**. You need it to send a test push.
+
+If the device id stays "not registered yet", see "Troubleshooting" in README.md.
+
+## 5. Check user and tags
+
+1. On **Actions**, enter an external id such as `tester_01` and select **Log in**.
+2. Add a tag: key `department`, value `qa`, then select the plus button.
+3. In the console, open **Audience**, then **Users & devices**, and search for `tester_01`. The device shows the external id and the tag.
+4. Select **Log out** in the app. After a few seconds the console shows no external id for the device.
+
+## 6. Send a test push from the console
+
+1. In the console, open **Messages**, then **Push**, and select **New push notification**.
+2. Under **Audience**, choose **Send to specific devices** and paste the device id.
+3. Under **Message**, enter a title and a body. Optional: enter a **Launch URL or deep link** such as `hrms://test`, and an **Image URL** (HTTPS).
+4. Select **Review and send**, then send.
+
+Check each of these on the phone:
+
+| Test | How | Expected |
+| --- | --- | --- |
+| App closed | Swipe the app away, then send. | The notification appears. Tapping it opens the app, and the **Log** tab shows "Clicked" with the deep link. |
+| App in background | Press Home, then send. | The notification appears. Tapping it shows "Clicked" in the log. |
+| App open | Keep the app on screen, then send. | A banner appears and the log shows "Foreground ... shown". |
+| Paused foreground | On **Actions**, turn on **Pause foreground display**, then send with the app open. | No banner. The log shows "Foreground ... held back (paused)". |
+| Image | Send with an image URL. | Android shows the big picture when expanded. iOS shows it only with the service extension. |
+| Two taps | Send one push, tap it, send nothing else. | The report counts one open. |
+
+## 7. Send an outcome
+
+1. On **Actions**, under **Outcomes**, keep `payslip_viewed` or enter another name, and select **Send outcome**.
+2. Enter a value such as `12.5` and send again.
+3. Select **Send once** twice. Only the first one is sent today; the second is skipped for 24 hours.
+
+Outcomes appear in the console once the server supports them (phase 1). Before that, the server ignores them and the app keeps working.
+
+## 8. Check the report
+
+1. In the console, open **Messages**, then **Push**, and select the message you sent.
+2. Check that **Sent** is 1 for your device and **Opened** is 1 after you tapped it.
+3. In the per-device results, find your device id. Its status is **opened**.
+
+## 9. Consent (optional)
+
+1. On **Settings**, turn on **Require consent**, select **Save**, and restart the app.
+2. Add a tag on **Actions**. The console does not show it.
+3. Turn on **Privacy consent given**. Within a few seconds the console shows the tag.
+
+## Report a problem
+
+Include the phone model and OS version, the device id from the **Device** tab, the time you sent the push, and a screenshot of the **Log** tab.
+
+## Integration test (developer)
+
+`test/backend_integration_test.dart` drives the SDK's HTTP layer against a running server, without a phone. Start a local stack on its own database and port (Postgres and LocalStack from `docker compose up`):
+
+```sh
+docker exec signalpost-postgres-1 psql -U signalpost -d postgres -c "CREATE DATABASE signalpost_sdk"
+export SIGNALPOST_DATABASE_URL='postgres://signalpost:signalpost@localhost:55432/signalpost_sdk?sslmode=disable'
+export SIGNALPOST_HTTP_ADDR=127.0.0.1:8093 SIGNALPOST_PROVIDERS=fake
+# plus the other Makefile defaults, own SQS queue names (SIGNALPOST_QUEUE_HIGH and so on),
+# and dummy Google sign-in values such as SIGNALPOST_GOOGLE_CLIENT_ID=1234-abc.apps.googleusercontent.com
+go build -o /tmp/signalpost ./cmd/signalpost
+/tmp/signalpost migrate && /tmp/signalpost admin-bootstrap sdk-test   # prints the admin key
+/tmp/signalpost api & /tmp/signalpost relay & /tmp/signalpost worker &
+
+cd sdk/flutter
+SIGNALPOST_IT_URL=http://127.0.0.1:8093 SIGNALPOST_IT_ADMIN_KEY=ak_live_... flutter test test/backend_integration_test.dart
+```
+
+Drop the database when done. `tool/mutants.sh` checks that each behavioural unit test catches a deliberate break.

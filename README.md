@@ -1,15 +1,236 @@
 # signalpost_flutter
 
-A new Flutter plugin project.
+Flutter SDK for Signalpost, the company push service. Add the package, call `initialize`, ask for permission and log the user in. The SDK registers the device, keeps it up to date, shows notifications, reports taps, and records sessions and outcomes.
 
-## Getting Started
+- iOS talks to APNs directly. It does not use Firebase.
+- Android uses Firebase Cloud Messaging and its own messaging service, which builds the notifications itself.
+- Payload format: [PAYLOAD.md](PAYLOAD.md). Dart and native contract: [CHANNEL.md](CHANNEL.md). Manual test guide: [TESTING.md](TESTING.md).
 
-This project is a starting point for a Flutter
-[plug-in package](https://flutter.dev/to/develop-plugins),
-a specialized package that includes platform-specific implementation code for
-Android and/or iOS.
+## Install
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+The package is not on pub.dev. Use a git dependency on the private repository:
 
+```yaml
+dependencies:
+  signalpost_flutter:
+    git:
+      url: https://github.com/getlicensed/signalpost.git
+      path: sdk/flutter
+      ref: main # or a release tag
+```
+
+Inside this repository, use a path dependency: `signalpost_flutter: { path: ../sdk/flutter }`.
+
+Requirements: Flutter 3.41 or later, iOS 13 or later, Android 7.0 (API 24) or later.
+
+## Quick start
+
+```dart
+import 'package:flutter/widgets.dart';
+import 'package:signalpost_flutter/signalpost_flutter.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  Signalpost.Debug.setLogLevel(LogLevel.warn);
+  await Signalpost.initialize(
+    appId: 'hrms',
+    clientKey: 'pk_live_...',
+    apiUrl: 'https://push.example.com',
+  );
+  Signalpost.Notifications.addClickListener((event) {
+    final link = event.result.url; // the push's signalpost_url, or the tapped button's url
+    // Route to `link` here. The SDK does not open it.
+  });
+  runApp(const MyApp());
+}
+
+// After the user signs in:
+await Signalpost.Notifications.requestPermission(fallbackToSettings: true);
+await Signalpost.login('emp_1042');
+await Signalpost.User.addTags({'department': 'finance', 'role': 'manager'});
+```
+
+Get the client key (`pk_...`) from the console: Settings, API keys. Put only the client key in the app. A server key (`sk_...`) can send pushes to every user, so it must stay on your servers. `initialize` refuses any key that does not start with `pk_`.
+
+## iOS setup
+
+1. In Xcode, select the Runner target, open **Signing & Capabilities**, and add **Push Notifications**.
+2. Add **Background Modes** and tick **Remote notifications**.
+3. In the console, upload the app's APNs key (`.p8`) under Settings, Push setup.
+4. Run `pod install` in `ios/` if your project does not do it on build.
+
+The SDK registers the raw APNs token with provider `apns`. You do not need `GoogleService-Info.plist`.
+
+### Notification Service Extension (images and action buttons)
+
+iOS shows images and Signalpost action buttons only when a Notification Service Extension changes the push before display. Add one:
+
+1. In Xcode, choose **File > New > Target > Notification Service Extension**. Name it `NotificationService`. When Xcode asks to activate the scheme, choose **Cancel**.
+2. Set the extension's deployment target to the same iOS version as Runner.
+3. Delete the `NotificationService.swift` Xcode created. Add these two files from this package to the extension target (check only the extension in **Target Membership**):
+   - `ios/ServiceExtension/SignalpostNotificationService.swift`
+   - `ios/ServiceExtension/NotificationService.swift`
+4. In the extension's `Info.plist`, check that `NSExtensionPrincipalClass` is `$(PRODUCT_MODULE_NAME).NotificationService`.
+5. In Runner's **Build Phases**, drag **Embed Foundation Extensions** above **Run Script** (the Flutter build script). Otherwise Xcode reports a dependency cycle.
+
+The extension downloads `image_url` (20 second limit) and attaches it. For `signalpost_buttons` it registers a category for those buttons and applies it. If the download is slow, iOS shows the push without the image.
+
+The server sets `mutable-content` only when a push has an image. Until the server also sets it for `signalpost_buttons`, a push with buttons and no image shows no buttons on iOS. You can also use your own categories through the request's `ios.category`.
+
+## Android setup
+
+1. Create an Android app in the Firebase project and download `google-services.json` into `android/app/`.
+2. Apply the Google services Gradle plugin. In `android/settings.gradle.kts`, add `id("com.google.gms.google-services") version "4.4.2" apply false` to `plugins`. In `android/app/build.gradle.kts`, add `id("com.google.gms.google-services")` to `plugins`.
+3. In the console, upload the Firebase service account JSON under Settings, Push setup.
+4. Optional: set the default small icon and accent colour in `android/app/src/main/AndroidManifest.xml`, inside `<application>`:
+
+```xml
+<meta-data
+    android:name="com.signalpost.default_notification_icon"
+    android:resource="@drawable/ic_stat_notification" />
+<meta-data
+    android:name="com.signalpost.default_notification_color"
+    android:resource="@color/notification_accent" />
+```
+
+The small icon must be a white shape on a transparent background. Without it, Android uses the app icon, which often shows as a grey square.
+
+The plugin's manifest adds `INTERNET`, `POST_NOTIFICATIONS` and the messaging service, so you do not add them yourself.
+
+A push without an Android channel goes to a channel named "General" (`signalpost_default`), created on first use. A request's `android.channel_id` that the app has not created is created as "General" too, so create your channels at start-up if they need their own name or importance.
+
+## API reference
+
+All members are static. Every method is safe to call before `initialize`: calls that change state run once `initialize` finishes, and the rest return a default and log a warning. No method throws into your app.
+
+### Signalpost
+
+| Member | What it does |
+| --- | --- |
+| `initialize({appId, clientKey, apiUrl})` | Starts the SDK, registers or updates the device, and starts a session. Call once. |
+| `login(externalId)` | Sets your user id (1 to 128 characters) on this device. |
+| `logout()` | Clears the user id. Tags stay. |
+| `consentRequired(bool)` | When true, nothing leaves the device until `consentGiven(true)`. Call before `initialize`. |
+| `consentGiven(bool)` | Records consent. Remembered across launches. `false` stops sending again. |
+
+### Signalpost.Debug
+
+| Member | What it does |
+| --- | --- |
+| `setLogLevel(LogLevel)` | `none`, `fatal`, `error`, `warn` (default), `info`, `debug`, `verbose`. Push tokens appear only at `debug` and `verbose`. |
+
+### Signalpost.Notifications
+
+| Member | What it does |
+| --- | --- |
+| `permission` | `true` when the app may show notifications (granted or provisional). |
+| `permissionStatus` | `granted`, `denied`, `provisional` or `notDetermined`. |
+| `requestPermission({fallbackToSettings, provisional})` | Shows the system prompt and returns whether display is allowed. `fallbackToSettings` opens the app's notification settings when the prompt can no longer show. `provisional` asks iOS for quiet delivery without a prompt. |
+| `canRequestPermission()` | Whether the system prompt can still show. |
+| `addPermissionObserver(fn)` / `removePermissionObserver(fn)` | `fn(bool granted)` runs when display permission changes, including after a visit to Settings. |
+| `addClickListener(fn)` / `removeClickListener(fn)` | `fn(NotificationClickEvent)` runs when the user taps a push or a button. The tap that launched the app is held until the first listener is added. |
+| `addForegroundWillDisplayListener(fn)` / `remove...` | `fn(NotificationWillDisplayEvent)` runs before a push shows while the app is open. Call `event.preventDefault()` to hold it back and `event.notification.display()` to show it later. |
+| `addReceivedListener(fn)` / `removeReceivedListener(fn)` | `fn(SignalpostNotification)` runs when a push reaches the app in the background, including silent pushes, while the Flutter engine runs. |
+| `clearAll()` | Removes this app's notifications. On iOS it also clears the badge. |
+| `removeNotification(id)` | Android only. `id` is `notification.androidNotificationId`. |
+| `removeGroupedNotifications(group)` | Android only. Removes a `signalpost_group`. |
+
+`NotificationClickEvent` has `notification` and `result`. `result.actionId` is the tapped button id, or null for the body. `result.url` is the button's `url`, else the push's `signalpost_url`.
+
+`SignalpostNotification` has `notificationId`, `title`, `subtitle`, `body`, `imageUrl`, `launchUrl`, `buttons`, `collapseId`, `group`, `category`, `badge`, `sound`, `additionalData` (your own `data` keys), `androidNotificationId` and `rawPayload`.
+
+### Signalpost.User
+
+| Member | What it does |
+| --- | --- |
+| `pushSubscription.id` | The Signalpost device id, once registered. |
+| `pushSubscription.token` | The APNs or FCM token. |
+| `pushSubscription.optedIn` | True when display is allowed, the user has not opted out, and a token exists. |
+| `pushSubscription.optIn()` | Turns pushes back on, asking for permission if needed. |
+| `pushSubscription.optOut()` | Stops pushes to this device. The device is removed from the server until `optIn()`. |
+| `pushSubscription.addObserver(fn)` / `removeObserver(fn)` | `fn(PushSubscriptionChangedState)` with `previous` and `current` (`id`, `token`, `optedIn`). |
+| `addTag(key, value)` / `addTags(map)` | Keys match `^[a-z][a-z0-9_]{0,63}$`, values are at most 256 characters, at most 50 tags. Invalid tags are logged and skipped. |
+| `removeTag(key)` / `removeTags(keys)` | Removes tags. |
+| `getTags()` | The tags the SDK last set on this device. |
+| `setLanguage(code)` | Overrides the device language (BCP-47) used for targeting. |
+| `getExternalId()` | The id from `login`, or null. |
+| `addObserver(fn)` / `removeObserver(fn)` | `fn(UserChangedState)` when the external id or device id changes. |
+
+### Signalpost.Session
+
+| Member | What it does |
+| --- | --- |
+| `addOutcome(name)` | Records an outcome. Names match `^[a-z0-9_.-]{1,64}$`. |
+| `addUniqueOutcome(name)` | Records it at most once per 24 hours on this device. |
+| `addOutcomeWithValue(name, value)` | Records it with a number, such as an amount. |
+
+The server credits an outcome to a push the device opened (direct) or received (influenced) in the last 24 hours.
+
+### How the SDK talks to the server
+
+- The first run registers the device (`PUT /v1/devices`) once a push token exists. Later runs send a `PATCH` only when a field changed: token, permission, app version, OS version, model, language, time zone, user id or tags.
+- Every call goes through a queue stored on the device. Calls run in order. A failed call is retried after 2 s, 4 s, 8 s and so on up to 5 minutes, or after the server's `Retry-After`. The queue survives restarts and offline periods.
+- Rapid tag, login and language changes become one `PATCH` with the full tag map.
+- A tap posts `/v1/events/opened` once per notification.
+- A session starts at launch and when the app returns after 30 seconds or more in the background (`POST /v1/devices/{id}/sessions`). Outcomes post `/v1/events/custom`. A server that answers 404 for these is treated as not supporting them, and the SDK carries on.
+
+### Placeholders
+
+`Signalpost.InAppMessages` (in-app messages) and `Signalpost.LiveActivities` (iOS Live Activities) are planned and not available yet. Location is not collected.
+
+## Coming from OneSignal
+
+The shape is the same: static namespaces, listeners and observers. Most calls keep their name.
+
+| OneSignal Flutter SDK | signalpost_flutter |
+| --- | --- |
+| `OneSignal.initialize(appId)` | `Signalpost.initialize(appId:, clientKey:, apiUrl:)` |
+| `OneSignal.Debug.setLogLevel(OSLogLevel.verbose)` | `Signalpost.Debug.setLogLevel(LogLevel.verbose)` |
+| `OneSignal.consentRequired(true)` / `consentGiven(true)` | `Signalpost.consentRequired(true)` / `consentGiven(true)` |
+| `OneSignal.login(id)` / `logout()` | `Signalpost.login(id)` / `logout()` |
+| `OneSignal.Notifications.requestPermission(true)` | `Signalpost.Notifications.requestPermission(fallbackToSettings: true)` |
+| `OneSignal.Notifications.permission` | `Signalpost.Notifications.permission` |
+| `OneSignal.Notifications.canRequest()` | `Signalpost.Notifications.canRequestPermission()` |
+| `OneSignal.Notifications.addPermissionObserver` | `Signalpost.Notifications.addPermissionObserver` |
+| `OneSignal.Notifications.addClickListener` | `Signalpost.Notifications.addClickListener` |
+| `OneSignal.Notifications.addForegroundWillDisplayListener` | `Signalpost.Notifications.addForegroundWillDisplayListener` |
+| `event.notification.display()` | `event.notification.display()` |
+| `OneSignal.Notifications.clearAll()` | `Signalpost.Notifications.clearAll()` |
+| `OneSignal.Notifications.removeNotification(id)` | `Signalpost.Notifications.removeNotification(id)` |
+| `OneSignal.Notifications.removeGroupedNotifications(group)` | `Signalpost.Notifications.removeGroupedNotifications(group)` |
+| `OneSignal.User.pushSubscription.id / token / optedIn` | `Signalpost.User.pushSubscription.id / token / optedIn` |
+| `OneSignal.User.pushSubscription.optIn()` / `optOut()` | same names |
+| `OneSignal.User.pushSubscription.addObserver` | same name |
+| `OneSignal.User.addTag` / `addTags` / `removeTag` / `removeTags` / `getTags` | same names |
+| `OneSignal.User.setLanguage` | `Signalpost.User.setLanguage` |
+| `OneSignal.User.getExternalId()` | `Signalpost.User.getExternalId()` |
+| `OneSignal.User.addObserver` | `Signalpost.User.addObserver` |
+| `OneSignal.Session.addOutcome` / `addUniqueOutcome` / `addOutcomeWithValue` | same names |
+| `event.result.url` (launch URL) | `event.result.url` (`signalpost_url` data key) |
+| `additionalData` | `additionalData` |
+| `OneSignal.User.getOnesignalId()` | `Signalpost.User.pushSubscription.id` |
+| Aliases, email and SMS subscriptions | Not available |
+| `OneSignal.InAppMessages`, `OneSignal.LiveActivities`, `OneSignal.Location` | Not available yet |
+
+Differences to know:
+
+- `initialize` takes the client key and your server URL as well as the app id.
+- Signalpost has no user record separate from the device. `login` sets the device's external user id, and the server finds a user's devices by that id.
+- `optOut` removes the device from the server. `optIn` registers it again, which gives it a new device id.
+- Android shows image and button pushes built by the SDK only when the push is data-only. See "Android data-only display keys" in PAYLOAD.md.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| No device id after launch | Set `LogLevel.debug` and look for `Waiting: no push token yet`. On Android, `google-services.json` is missing or the Gradle plugin is not applied. On iOS, the Push Notifications capability is missing, or you run on a simulator older than iOS 16 or without Apple silicon. |
+| `client key rejected (401)` in the log | The key is wrong, revoked, or belongs to another app. Create a new client key in the console. |
+| Device registered but pushes never arrive | In the console, check the app's APNs key or Firebase credentials. iOS: a development build needs the APNs sandbox environment; TestFlight and App Store builds need production. |
+| Push arrives but no banner while the app is open | A foreground listener called `preventDefault()` and never called `display()`. |
+| No image on iOS | The Notification Service Extension is missing, or its target membership is wrong. |
+| No buttons on iOS | Same as images, and see the `mutable-content` note under iOS setup. |
+| No buttons or wrong icon on Android when the app is in the background | Android shows notification messages itself. Send the data-only form in PAYLOAD.md. |
+| Grey square icon on Android | Set `com.signalpost.default_notification_icon` to a white-on-transparent drawable. |
+| A tap does nothing | Add a click listener. The SDK reports `event.result.url` but does not open it. |
+| Outcomes or sessions do not show in the console | The server may predate them; the log shows `server does not support ... (404)`. |
+| Nothing is sent at all | `consentRequired(true)` is set and `consentGiven(true)` was never called. |
