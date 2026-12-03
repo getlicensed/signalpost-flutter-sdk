@@ -4,7 +4,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:signalpost_flutter/src/notifications/payload.dart';
 
-/// Payloads rendered by the Go providers (internal/provider/apns.Payload and fcm.Rendered).
+/// Payloads rendered by the real Go providers. internal/provider/sdkfixture_test.go writes the file and fails
+/// when it is stale: `go test ./internal/provider -run TestSDKFixtures -update`.
 final fixtures =
     (jsonDecode(File('test/fixtures/provider_payloads.json').readAsStringSync())
             as Map)
@@ -82,6 +83,7 @@ void main() {
     for (final n in [
       parsePayload(apns('apns_silent')),
       parsePayload(fcm('fcm_silent')),
+      parsePayload(fcm('fcm_sdk_silent')),
     ]) {
       expect(n.notificationId, id);
       expect(n.title, isNull);
@@ -90,63 +92,50 @@ void main() {
     }
   });
 
-  test('an Android data-only push reads every signalpost_* key', () {
-    final n = parsePayload({
-      'format': 'fcm',
-      'data': {
-        'signalpost_notification_id': id,
-        'signalpost_title': 'Leave approved',
-        'signalpost_body': 'Enjoy',
-        'signalpost_image': 'https://cdn.example.com/x.png',
-        'signalpost_channel': 'hr',
-        'signalpost_color': '#1F6FEB',
-        'signalpost_icon': 'ic_stat_leave',
-        'signalpost_large_icon': 'https://cdn.example.com/avatar.png',
-        'signalpost_sound': 'chime',
-        'signalpost_visibility': 'private',
-        'signalpost_group': 'leave',
-        'signalpost_group_message': r'$[notif_count] leave updates',
-        'signalpost_url': 'hrms://leave/88',
-        'signalpost_buttons':
-            '[{"id":"view","text":"View","icon":"ic_view","url":"hrms://leave/88/view"}]',
-        'k': 'v',
-      },
-      'collapseKey': null,
-    });
-    expect(
-      [n.title, n.body, n.imageUrl, n.sound, n.group, n.launchUrl],
-      [
-        'Leave approved',
-        'Enjoy',
-        'https://cdn.example.com/x.png',
-        'chime',
-        'leave',
-        'hrms://leave/88',
-      ],
-    );
-    expect(n.buttons.map((b) => [b.id, b.text, b.icon, b.url]), [
-      ['view', 'View', 'ic_view', 'hrms://leave/88/view'],
-    ]);
-    expect(n.additionalData, {
-      'k': 'v',
-    }, reason: 'every signalpost_* display key is reserved');
-  });
+  test(
+    'parses the data-only message the Go FCM provider renders in sdk mode',
+    () {
+      final n = parsePayload(fcm('fcm_sdk'));
+      expect(n.rawPayload['notification'], isNull);
+      expect(n.notificationId, id);
+      expect(
+        [
+          n.title,
+          n.body,
+          n.imageUrl,
+          n.sound,
+          n.group,
+          n.launchUrl,
+          n.collapseId,
+        ],
+        [
+          'Leave approved',
+          'Your leave for 22 Dec is approved',
+          'https://cdn.example.com/leave-wide.png',
+          'approved',
+          'leave',
+          'hrms://leave/88',
+          'leave-88',
+        ],
+      );
+      expect(n.buttons.map((b) => [b.id, b.text, b.icon, b.url]), [
+        ['view', 'View', 'eye', 'hrms://leave/88/details'],
+        ['dismiss', 'Dismiss', null, null],
+      ]);
+      expect(n.additionalData, {
+        'leave_id': '88',
+      }, reason: 'every signalpost_* display key is reserved');
+    },
+  );
 
-  test('an iOS badge increment stays out of additionalData', () {
-    final n = parsePayload({
-      'format': 'apns',
-      'userInfo': {
-        'aps': {
-          'alert': {'body': 'b'},
-          'mutable-content': 1,
-        },
-        'signalpost_badge_increment': 2,
-        'signalpost_notification_id': id,
-        'k': 'v',
-      },
-    });
-    expect(n.additionalData, {'k': 'v'});
+  test('parses the badge increment push the Go APNs provider renders', () {
+    final n = parsePayload(apns('apns_badge_increment'));
+    expect(
+      [n.notificationId, n.title, n.body],
+      [id, 'Inbox', '2 new messages'],
+    );
     expect(n.badge, isNull, reason: 'the push sets no absolute badge');
+    expect(n.additionalData, {'k': 'v'});
   });
 
   test('a tap on a notification the system showed carries only data', () {

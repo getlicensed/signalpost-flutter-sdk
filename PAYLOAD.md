@@ -1,6 +1,6 @@
 # Push payload contract
 
-This page describes what Signalpost sends to a device and how `signalpost_flutter` reads it. It follows the Go providers in `internal/provider/apns/apns.go` and `internal/provider/fcm/fcm.go`. Change this page in the same commit as either provider.
+This page describes what Signalpost sends to a device and how `signalpost_flutter` reads it. It follows the Go providers in `internal/provider/apns/apns.go` and `internal/provider/fcm/fcm.go`. Change this page in the same commit as either provider. `go test ./internal/provider` fails when `test/fixtures/provider_payloads.json`, which the Dart payload tests parse, no longer matches the providers; regenerate it with `-run TestSDKFixtures -update`.
 
 ## Notification request fields
 

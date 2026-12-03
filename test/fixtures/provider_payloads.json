@@ -1,4 +1,17 @@
 {
+  "apns_badge_increment": {
+    "aps": {
+      "alert": {
+        "body": "2 new messages",
+        "title": "Inbox"
+      },
+      "mutable-content": 1,
+      "sound": "default"
+    },
+    "k": "v",
+    "signalpost_badge_increment": 2,
+    "signalpost_notification_id": "6f1c1f3e-8f0e-4a43-9a2d-4c7f8b1d2e90"
+  },
   "apns_silent": {
     "aps": {
       "content-available": 1
@@ -22,18 +35,70 @@
     "image_url": "https://cdn.example.com/p.png",
     "payslip_id": "88",
     "signalpost_buttons": "[{\"id\":\"open\",\"text\":\"Open\"},{\"id\":\"later\",\"text\":\"Later\",\"url\":\"hrms://later\"}]",
-    "signalpost_group": "payroll",
     "signalpost_notification_id": "6f1c1f3e-8f0e-4a43-9a2d-4c7f8b1d2e90",
     "signalpost_url": "hrms://payslips/2026-11"
   },
-  "fcm_silent": {
+  "fcm_sdk": {
+    "data": {
+      "leave_id": "88",
+      "signalpost_body": "Your leave for 22 Dec is approved",
+      "signalpost_buttons": "[{\"id\":\"view\",\"text\":\"View\",\"icon\":\"eye\",\"url\":\"hrms://leave/88/details\"},{\"id\":\"dismiss\",\"text\":\"Dismiss\"}]",
+      "signalpost_channel": "approvals",
+      "signalpost_color": "#3651D4",
+      "signalpost_group": "leave",
+      "signalpost_group_message": "3 leave updates",
+      "signalpost_icon": "ic_stat_leave",
+      "signalpost_image": "https://cdn.example.com/leave-wide.png",
+      "signalpost_large_icon": "ic_large_leave",
+      "signalpost_notification_id": "6f1c1f3e-8f0e-4a43-9a2d-4c7f8b1d2e90",
+      "signalpost_sound": "approved",
+      "signalpost_title": "Leave approved",
+      "signalpost_url": "hrms://leave/88",
+      "signalpost_visibility": "private"
+    },
     "android": {
-      "priority": "normal",
-      "ttl": "3599.999999708s"
+      "ttl": "3600s",
+      "collapse_key": "leave-88",
+      "priority": "high"
     },
     "apns": {
       "headers": {
-        "apns-expiration": "1796299470",
+        "apns-collapse-id": "leave-88",
+        "apns-expiration": "1796292000",
+        "apns-priority": "10",
+        "apns-push-type": "alert"
+      },
+      "payload": {
+        "aps": {
+          "alert": {
+            "title": "Leave approved",
+            "subtitle": "December",
+            "body": "Your leave for 22 Dec is approved"
+          },
+          "category": "approval",
+          "interruption-level": "time-sensitive",
+          "mutable-content": 1,
+          "relevance-score": 0.8,
+          "sound": "approved.caf",
+          "thread-id": "leave"
+        },
+        "signalpost_badge_increment": 1
+      }
+    },
+    "token": "t"
+  },
+  "fcm_sdk_silent": {
+    "data": {
+      "signalpost_notification_id": "6f1c1f3e-8f0e-4a43-9a2d-4c7f8b1d2e90",
+      "sync": "inbox"
+    },
+    "android": {
+      "ttl": "3600s",
+      "priority": "normal"
+    },
+    "apns": {
+      "headers": {
+        "apns-expiration": "1796292000",
         "apns-priority": "5",
         "apns-push-type": "background"
       },
@@ -43,46 +108,32 @@
         }
       }
     },
+    "token": "t"
+  },
+  "fcm_silent": {
     "data": {
       "signalpost_notification_id": "6f1c1f3e-8f0e-4a43-9a2d-4c7f8b1d2e90",
       "sync": "inbox"
     },
-    "token": "t"
-  },
-  "fcm_visible": {
     "android": {
-      "collapse_key": "payslip",
-      "notification": {
-        "channel_id": "payroll",
-        "color": "#1F6FEB",
-        "icon": "ic_stat_payslip",
-        "sound": "default"
-      },
-      "priority": "high",
-      "ttl": "3599.999999541s"
+      "ttl": "3600s",
+      "priority": "normal"
     },
     "apns": {
       "headers": {
-        "apns-collapse-id": "payslip",
-        "apns-expiration": "1796299470",
-        "apns-priority": "10",
-        "apns-push-type": "alert"
+        "apns-expiration": "1796292000",
+        "apns-priority": "5",
+        "apns-push-type": "background"
       },
       "payload": {
         "aps": {
-          "alert": {
-            "body": "Tap to view",
-            "subtitle": "November",
-            "title": "Payslip ready"
-          },
-          "badge": 3,
-          "category": "payslip",
-          "mutable-content": 1,
-          "sound": "default",
-          "thread-id": "payroll"
+          "content-available": 1
         }
       }
     },
+    "token": "t"
+  },
+  "fcm_visible": {
     "data": {
       "payslip_id": "88",
       "signalpost_buttons": "[{\"id\":\"open\",\"text\":\"Open\"},{\"id\":\"later\",\"text\":\"Later\",\"url\":\"hrms://later\"}]",
@@ -91,9 +142,42 @@
       "signalpost_url": "hrms://payslips/2026-11"
     },
     "notification": {
+      "title": "Payslip ready",
       "body": "Tap to view",
-      "image": "https://cdn.example.com/p.png",
-      "title": "Payslip ready"
+      "image": "https://cdn.example.com/p.png"
+    },
+    "android": {
+      "ttl": "3600s",
+      "collapse_key": "payslip",
+      "priority": "high",
+      "notification": {
+        "icon": "ic_stat_payslip",
+        "color": "#1F6FEB",
+        "sound": "default",
+        "channel_id": "payroll"
+      }
+    },
+    "apns": {
+      "headers": {
+        "apns-collapse-id": "payslip",
+        "apns-expiration": "1796292000",
+        "apns-priority": "10",
+        "apns-push-type": "alert"
+      },
+      "payload": {
+        "aps": {
+          "alert": {
+            "title": "Payslip ready",
+            "subtitle": "November",
+            "body": "Tap to view"
+          },
+          "badge": 3,
+          "category": "payslip",
+          "mutable-content": 1,
+          "sound": "default",
+          "thread-id": "payroll"
+        }
+      }
     },
     "token": "t"
   }
