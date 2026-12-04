@@ -4,6 +4,8 @@ import 'core/engine.dart';
 import 'core/log.dart';
 import 'core/state.dart';
 import 'core/storage.dart';
+import 'inapp/events.dart';
+import 'inapp/overlay.dart';
 import 'notifications/events.dart';
 import 'notifications/payload.dart';
 import 'platform/method_channel_platform.dart';
@@ -36,6 +38,7 @@ abstract final class Signalpost {
   static const Notifications = SignalpostNotifications._();
   static const User = SignalpostUser._();
   static const Session = SignalpostSession._();
+  static const InAppMessages = SignalpostInAppMessages._();
 
   /// Starts the SDK. Call once, early in `main`, after `WidgetsFlutterBinding.ensureInitialized()`.
   /// [clientKey] must be a client key (`pk_...`); never put a server key in an app.
@@ -46,6 +49,9 @@ abstract final class Signalpost {
   }) async {
     WidgetsFlutterBinding.ensureInitialized();
     _lifecycle ??= _Lifecycle(() => _e)..attach();
+    if (_e.inApp.surface is! OverlaySurface) {
+      _e.inApp.surface = OverlaySurface();
+    }
     await _e.initialize(appId: appId, clientKey: clientKey, apiUrl: apiUrl);
   }
 
@@ -212,6 +218,49 @@ class SignalpostSession {
   /// Records an outcome with a number, such as a purchase amount.
   Future<void> addOutcomeWithValue(String name, double value) =>
       Signalpost._e.addOutcome(name, value: value);
+}
+
+class SignalpostInAppMessages {
+  const SignalpostInAppMessages._();
+
+  /// Sets a trigger on this device. Messages with a custom trigger on [key] compare against
+  /// [value], a String, num or bool. Triggers live only in memory on the device.
+  void addTrigger(String key, Object value) =>
+      Signalpost._e.inApp.addTrigger(key, value);
+
+  void addTriggers(Map<String, Object> triggers) =>
+      Signalpost._e.inApp.addTriggers(triggers);
+
+  void removeTrigger(String key) => Signalpost._e.inApp.removeTrigger(key);
+
+  void removeTriggers(List<String> keys) =>
+      Signalpost._e.inApp.removeTriggers(keys);
+
+  void clearTriggers() => Signalpost._e.inApp.clearTriggers();
+
+  /// The triggers set on this device.
+  Map<String, Object> get triggers => Signalpost._e.inApp.triggers;
+
+  /// While true no new message shows; triggers are still recorded. A message already on screen
+  /// stays. Setting it back to false checks again right away.
+  bool get paused => Signalpost._e.inApp.paused;
+  set paused(bool value) => Signalpost._e.inApp.paused = value;
+
+  /// Called when the user taps a button or the image. The SDK runs the action too; route
+  /// [InAppMessageClickEvent.url] here for a deep link.
+  void addClickListener(void Function(InAppMessageClickEvent event) listener) =>
+      Signalpost._e.inApp.clickListeners.add(listener);
+
+  void removeClickListener(
+    void Function(InAppMessageClickEvent event) listener,
+  ) => Signalpost._e.inApp.clickListeners.remove(listener);
+
+  /// Called around each message's time on screen: will and did display, will and did dismiss.
+  void addLifecycleListener(InAppLifecycleListener listener) =>
+      Signalpost._e.inApp.lifecycleListeners.add(listener);
+
+  void removeLifecycleListener(InAppLifecycleListener listener) =>
+      Signalpost._e.inApp.lifecycleListeners.remove(listener);
 }
 
 class _Lifecycle with WidgetsBindingObserver {
