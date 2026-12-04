@@ -38,6 +38,7 @@ class DeviceInfo {
     this.timezone,
     this.country,
     this.token,
+    this.legacyId,
   });
 
   factory DeviceInfo.fromMap(Map<Object?, Object?> m) => DeviceInfo(
@@ -51,6 +52,7 @@ class DeviceInfo {
     timezone: m['timezone'] as String?,
     country: m['country'] as String?,
     token: m['token'] as String?,
+    legacyId: m['legacyId'] as String?,
   );
 
   final String platform;
@@ -63,6 +65,10 @@ class DeviceInfo {
   final String? timezone;
   final String? country;
   final String? token;
+
+  /// The push subscription id a previous push SDK left on this install, when native code could read
+  /// it. The first registration sends it so the server can join the device imported under it.
+  final String? legacyId;
 }
 
 /// Where native code posts `POST /v1/events/received` for each push, without Dart.

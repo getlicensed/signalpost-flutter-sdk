@@ -20,6 +20,8 @@ class DeviceState {
     this.languageOverride,
     this.timezone,
     this.country,
+    this.legacyId,
+    this.legacyClaimed = false,
     this.synced,
   }) : tags = tags ?? {};
 
@@ -41,6 +43,13 @@ class DeviceState {
   String? timezone;
   String? country;
 
+  /// The previous push SDK's subscription id, sent with the first registration only.
+  String? legacyId;
+
+  /// Whether a registration carrying [legacyId] (or made without one) has been accepted, so the id is
+  /// never sent again.
+  bool legacyClaimed;
+
   /// The body the server last accepted for [deviceId]; a sync with an equal body is skipped.
   Map<String, Object?>? synced;
 
@@ -60,6 +69,27 @@ class DeviceState {
     timezone = info.timezone;
     country = info.country;
     token = info.token ?? token;
+    if (!legacyClaimed) legacyId = info.legacyId ?? legacyId;
+  }
+
+  /// The extra fields of a first registration.
+  Map<String, Object?> registration() => {
+    'provider': provider,
+    'platform': platform,
+    if (!legacyClaimed) 'legacy_id': ?legacyId,
+  };
+
+  /// Takes the external id and tags of an imported device the server joined this install to, so the
+  /// next sync does not clear what the import brought. Local values win.
+  void adoptImported(Map<String, Object?> device) {
+    if (device['legacy_id'] == null) return;
+    externalId ??= device['external_user_id'] as String?;
+    final remote = device['tags'];
+    if (remote is Map) {
+      for (final e in remote.entries) {
+        if (e.value is String) tags.putIfAbsent(e.key as String, () => e.value as String);
+      }
+    }
   }
 
   /// The device fields the server stores. `language`, `country`, `sdk_version` and
@@ -97,6 +127,8 @@ class DeviceState {
     'language_override': languageOverride,
     'timezone': timezone,
     'country': country,
+    'legacy_id': legacyId,
+    'legacy_claimed': legacyClaimed,
     'synced': synced,
   });
 
@@ -118,6 +150,8 @@ class DeviceState {
       languageOverride: j['language_override'] as String?,
       timezone: j['timezone'] as String?,
       country: j['country'] as String?,
+      legacyId: j['legacy_id'] as String?,
+      legacyClaimed: j['legacy_claimed'] as bool? ?? false,
       synced: (j['synced'] as Map?)?.cast<String, Object?>(),
     );
   }

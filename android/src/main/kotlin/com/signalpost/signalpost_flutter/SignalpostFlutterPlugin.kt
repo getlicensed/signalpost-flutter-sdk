@@ -191,6 +191,7 @@ class SignalpostFlutterPlugin :
             "country" to locale.country.takeIf { it.length == 2 }?.uppercase(Locale.ROOT),
             "permission" to permissionStatus().also(::notePermission),
             "token" to Store.token(context),
+            "legacyId" to PreviousProvider.subscriptionId(context),
         )
     }
 

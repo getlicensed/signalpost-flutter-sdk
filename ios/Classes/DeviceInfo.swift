@@ -13,6 +13,7 @@ enum DeviceInfo {
       "country": country() ?? NSNull(),
       "permission": permission,
       "token": token ?? NSNull(),
+      "legacyId": PreviousProvider.subscriptionId() ?? NSNull(),
     ]
   }
 

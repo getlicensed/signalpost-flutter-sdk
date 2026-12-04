@@ -579,25 +579,23 @@ class SignalpostEngine {
     final id = state.deviceId;
     if (id != null && _sameJson(state.synced, body)) return const StepDone();
     final previous = _subscriptionSnapshot();
-    var r = id == null
-        ? await api.registerDevice({
-            ...body,
-            'provider': state.provider,
-            'platform': state.platform,
-          })
+    var registered = id == null;
+    var r = registered
+        ? await api.registerDevice({...body, ...state.registration()})
         : await api.updateDevice(id, body);
     if (r is ApiNotFound && id != null) {
       log.info('Device $id is gone on the server; registering again');
-      r = await api.registerDevice({
-        ...body,
-        'provider': state.provider,
-        'platform': state.platform,
-      });
+      registered = true;
+      r = await api.registerDevice({...body, ...state.registration()});
     }
     if (r is! ApiOk) return _failure(r);
     final newId = r.body['id'] as String?;
     if (newId != null) state.deviceId = newId;
-    state.synced = body;
+    if (registered) {
+      state.adoptImported(r.body);
+      state.legacyClaimed = true;
+    }
+    state.synced = state.body(sdkVersion);
     await _saveState();
     _publishReceiptTarget();
     _notifySubscription(previous);
