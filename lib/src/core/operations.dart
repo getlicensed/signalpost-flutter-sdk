@@ -21,6 +21,12 @@ sealed class Operation {
       value: (j['value'] as num?)?.toDouble(),
       occurredAt: DateTime.parse(j['at'] as String),
     ),
+    'inapp_event' => InAppEvent(
+      messageId: j['message_id'] as String,
+      type: InAppEventType.values.byName(j['type'] as String),
+      buttonId: j['button_id'] as String?,
+      occurredAt: DateTime.parse(j['at'] as String),
+    ),
     _ => null,
   };
 }
@@ -72,5 +78,40 @@ class TrackEvent extends Operation {
     'name': name,
     'value': value,
     'at': occurredAt.toUtc().toIso8601String(),
+  };
+}
+
+enum InAppEventType { impression, click, dismiss }
+
+/// An impression, click or dismissal of an in-app message. [occurredAt] is fixed when the event
+/// happens and sent unchanged on every retry: the server's idempotency key is
+/// (message, device, type, button, occurred_at), so a retried event counts once.
+class InAppEvent extends Operation {
+  InAppEvent({
+    required this.messageId,
+    required this.type,
+    required DateTime occurredAt,
+    this.buttonId,
+  }) : occurredAt = DateTime.fromMillisecondsSinceEpoch(
+         occurredAt.millisecondsSinceEpoch,
+         isUtc: true,
+       );
+
+  final String messageId;
+  final InAppEventType type;
+
+  /// The button id, or `image`, for a click; null otherwise.
+  final String? buttonId;
+
+  /// Whole milliseconds in UTC, so the persisted copy is exactly what is sent.
+  final DateTime occurredAt;
+
+  @override
+  Map<String, Object?> toJson() => {
+    'op': 'inapp_event',
+    'message_id': messageId,
+    'type': type.name,
+    'button_id': buttonId,
+    'at': occurredAt.toIso8601String(),
   };
 }

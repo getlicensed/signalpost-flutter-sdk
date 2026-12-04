@@ -91,10 +91,11 @@ class FakePlatform implements SignalpostPlatform {
 }
 
 class Recorded {
-  Recorded(this.method, this.path, this.body);
+  Recorded(this.method, this.path, this.body, {this.headers = const {}});
   final String method;
   final String path;
   final Map<String, Object?>? body;
+  final Map<String, String> headers;
 
   @override
   String toString() => '$method $path';
@@ -106,11 +107,15 @@ class FakeServer {
   int deviceCounter = 0;
   http.Response? Function(Recorded r)? override;
 
+  /// What `GET /v1/inapp/messages` returns. Its ETag changes whenever the list does.
+  List<Map<String, Object?>> inAppMessages = [];
+  String get inAppEtag => '"${jsonEncode(inAppMessages).hashCode}"';
+
   late final client = MockClient((req) async {
     final body = req.body.isEmpty
         ? null
         : (jsonDecode(req.body) as Map).cast<String, Object?>();
-    final r = Recorded(req.method, req.url.path, body);
+    final r = Recorded(req.method, req.url.path, body, headers: req.headers);
     requests.add(r);
     final o = override?.call(r);
     if (o != null) return o;
@@ -118,13 +123,33 @@ class FakeServer {
       deviceCounter++;
       return http.Response(jsonEncode({'id': 'dev-$deviceCounter'}), 201);
     }
+    if (r.method == 'GET' && r.path == '/v1/inapp/messages') {
+      if (req.headers['If-None-Match'] == inAppEtag) {
+        return http.Response('', 304);
+      }
+      return http.Response(
+        jsonEncode({'data': inAppMessages}),
+        200,
+        headers: {'etag': inAppEtag},
+      );
+    }
     if (r.method == 'PATCH') {
       return http.Response(jsonEncode({'id': r.path.split('/').last}), 200);
     }
     return http.Response('', 204);
   });
 
-  List<String> get paths => [for (final r in requests) '${r.method} ${r.path}'];
+  /// The operation queue's requests in order. The in-app message fetch runs beside the queue, so
+  /// it is left out; see [inAppFetches].
+  List<String> get paths => [
+    for (final r in requests)
+      if (!_isInAppFetch(r)) '${r.method} ${r.path}',
+  ];
+
+  List<Recorded> get inAppFetches => requests.where(_isInAppFetch).toList();
+
+  static bool _isInAppFetch(Recorded r) =>
+      r.method == 'GET' && r.path == '/v1/inapp/messages';
 }
 
 class Harness {

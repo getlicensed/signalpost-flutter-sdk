@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import '../api/api.dart';
+import '../inapp/controller.dart';
 import '../notifications/events.dart';
 import '../notifications/payload.dart';
 import '../platform/platform.dart';
@@ -41,6 +42,16 @@ class SignalpostEngine {
       random: _random,
       debounce: queueDebounce,
     );
+    inApp = InAppController(
+      store: store,
+      log: log,
+      clock: _clock,
+      fetch: _fetchInApp,
+      enqueue: queue.enqueue,
+      setTags: _setInAppTags,
+      requestPermission: () => requestPermission(fallbackToSettings: true),
+      fireEvent: addOutcome,
+    );
   }
 
   static SignalpostApi _defaultApi(String url, String key) =>
@@ -53,6 +64,7 @@ class SignalpostEngine {
   final Clock _clock;
   final Random _random;
   late final OperationQueue queue;
+  late final InAppController inApp;
 
   SignalpostApi? _api;
   DeviceState state = DeviceState();
@@ -172,6 +184,7 @@ class SignalpostEngine {
         SessionTracker.storageKey,
         UniqueOutcomes.storageKey,
         OpenedNotifications.storageKey,
+        ...InAppController.storageKeys,
       ]) {
         await store.delete(key);
       }
@@ -185,6 +198,7 @@ class SignalpostEngine {
     if (unique != null) uniqueOutcomes.restore(unique);
     final seen = await store.read(OpenedNotifications.storageKey);
     if (seen != null) opened.restore(seen);
+    await inApp.load();
     if (!_consentGiven) _consentGiven = await store.read(_consentKey) == 'true';
   }
 
@@ -206,12 +220,18 @@ class SignalpostEngine {
         await _refreshPermission();
       }),
     );
+    if (started != null) {
+      unawaited(_guard('in-app session', inApp.onSessionStart));
+    } else {
+      inApp.onForeground();
+    }
     queue.kick();
   }
 
   void onBackground() {
     if (!_initialized) return;
     sessions.onBackground(_clock());
+    inApp.onBackground();
     unawaited(
       _guard(
         'session',
@@ -223,6 +243,7 @@ class SignalpostEngine {
   Future<void> dispose() async {
     await _events?.cancel();
     queue.dispose();
+    inApp.dispose();
   }
 
   // User.
@@ -382,6 +403,7 @@ class SignalpostEngine {
         await queue.enqueue(
           TrackEvent(name: name, value: value, occurredAt: _clock()),
         );
+        inApp.onEvent(name);
       });
 
   Future<void> addUniqueOutcome(String name) =>
@@ -392,6 +414,7 @@ class SignalpostEngine {
           );
           return;
         }
+        inApp.onEvent(name);
         if (!uniqueOutcomes.claim(name, _clock())) {
           log.debug(
             'Unique outcome $name already sent in this attribution window',
@@ -512,6 +535,24 @@ class SignalpostEngine {
           ),
           'custom events',
         );
+      case InAppEvent(
+        :final messageId,
+        :final type,
+        :final buttonId,
+        :final occurredAt,
+      ):
+        final (id, wait) = await _ensureDevice(api);
+        if (wait != null) return wait;
+        return _eventResult(
+          await api.inAppEvent(
+            deviceId: id,
+            messageId: messageId,
+            type: type.name,
+            buttonId: buttonId,
+            occurredAt: occurredAt,
+          ),
+          'in-app events',
+        );
     }
   }
 
@@ -555,7 +596,10 @@ class SignalpostEngine {
     await _saveState();
     _publishReceiptTarget();
     _notifySubscription(previous);
-    if (newId != id) _notifyUser();
+    if (newId != id) {
+      _notifyUser();
+      unawaited(_guard('in-app fetch', inApp.onDeviceRegistered));
+    }
     return const StepDone();
   }
 
@@ -580,6 +624,30 @@ class SignalpostEngine {
     ),
     ApiNotFound() => const StepDrop('not found (404)'),
   };
+
+  // In-app messages.
+
+  Future<InAppFetchResult> _fetchInApp(String? etag) async {
+    final api = _api;
+    if (api == null || !_mayContactServer) {
+      return const InAppFetchFailed('not initialized or no consent');
+    }
+    final id = state.deviceId;
+    if (id == null) return const InAppNoDevice();
+    return api.inAppMessages(deviceId: id, etag: etag);
+  }
+
+  Future<void> _setInAppTags(Map<String, String?> tags) async {
+    final set = {
+      for (final MapEntry(:key, :value) in tags.entries) key: ?value,
+    };
+    final removed = [
+      for (final MapEntry(:key, :value) in tags.entries)
+        if (value == null) key,
+    ];
+    if (set.isNotEmpty) await addTags(set);
+    if (removed.isNotEmpty) await removeTags(removed);
+  }
 
   // Helpers.
 

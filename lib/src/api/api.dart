@@ -38,6 +38,32 @@ class ApiRejected extends ApiResult {
   final String body;
 }
 
+/// The outcome of fetching in-app messages. Every failure falls back to the cached list.
+sealed class InAppFetchResult {
+  const InAppFetchResult();
+}
+
+class InAppFetched extends InAppFetchResult {
+  const InAppFetched(this.data, {this.etag});
+  final List<Object?> data;
+  final String? etag;
+}
+
+/// 304: the cached list is current.
+class InAppNotModified extends InAppFetchResult {
+  const InAppNotModified();
+}
+
+class InAppFetchFailed extends InAppFetchResult {
+  const InAppFetchFailed(this.reason);
+  final String reason;
+}
+
+/// The device is not registered yet, so there is nothing to ask for. Fetch again once it is.
+class InAppNoDevice extends InAppFetchResult {
+  const InAppNoDevice();
+}
+
 /// Every Signalpost endpoint the SDK calls lives in this file, so the phase 1 endpoints
 /// (sessions, custom events) can be adjusted in one place.
 class SignalpostApi {
@@ -95,29 +121,76 @@ class SignalpostApi {
     'occurred_at': occurredAt.toUtc().toIso8601String(),
   });
 
+  /// `GET /v1/inapp/messages` (phase 3). With [etag], a 304 means the cached list is current.
+  Future<InAppFetchResult> inAppMessages({
+    required String deviceId,
+    String? etag,
+  }) async {
+    final (res, failure) = await _request(
+      'GET',
+      '/v1/inapp/messages?device_id=${Uri.encodeQueryComponent(deviceId)}',
+      null,
+      headers: {'If-None-Match': ?etag},
+    );
+    if (res == null) return InAppFetchFailed(failure!.reason);
+    if (res.statusCode == 304) return const InAppNotModified();
+    final r = classify(res.statusCode, res.body, res.headers['retry-after']);
+    if (r is! ApiOk) return InAppFetchFailed('http ${res.statusCode}');
+    final data = r.body['data'];
+    if (data is! List) return const InAppFetchFailed('no data list');
+    return InAppFetched(data, etag: res.headers['etag']);
+  }
+
+  /// `POST /v1/inapp/events` (phase 3). A repeat with the same key answers `recorded: false`.
+  Future<ApiResult> inAppEvent({
+    required String deviceId,
+    required String messageId,
+    required String type,
+    required DateTime occurredAt,
+    String? buttonId,
+  }) => _send('POST', '/v1/inapp/events', {
+    'message_id': messageId,
+    'device_id': deviceId,
+    'type': type,
+    'button_id': ?buttonId,
+    'occurred_at': occurredAt.toUtc().toIso8601String(),
+  });
+
   Future<ApiResult> _send(
     String method,
     String path,
     Map<String, Object?>? body,
   ) async {
+    final (res, failure) = await _request(method, path, body);
+    if (res == null) return failure!;
+    return classify(res.statusCode, res.body, res.headers['retry-after']);
+  }
+
+  /// The response, or an [ApiRetry] for a timeout or network failure.
+  Future<(http.Response?, ApiRetry?)> _request(
+    String method,
+    String path,
+    Map<String, Object?>? body, {
+    Map<String, String> headers = const {},
+  }) async {
     final req = http.Request(method, Uri.parse('${_trimSlash(baseUrl)}$path'))
+      ..headers.addAll(headers)
       ..headers['Authorization'] = 'Bearer $clientKey'
       ..headers['Accept'] = 'application/json';
     if (body != null) {
       req.headers['Content-Type'] = 'application/json';
       req.body = jsonEncode(body);
     }
-    final http.Response res;
     try {
-      res = await http.Response.fromStream(
+      final res = await http.Response.fromStream(
         await _client.send(req).timeout(timeout),
       );
+      return (res, null);
     } on TimeoutException {
-      return const ApiRetry('timeout');
+      return (null, const ApiRetry('timeout'));
     } on Exception catch (e) {
-      return ApiRetry('network: ${e.runtimeType}');
+      return (null, ApiRetry('network: ${e.runtimeType}'));
     }
-    return classify(res.statusCode, res.body, res.headers['retry-after']);
   }
 
   static ApiResult classify(int status, String body, [String? retryAfter]) {
