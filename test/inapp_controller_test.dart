@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:signalpost_flutter/src/api/api.dart';
@@ -19,6 +21,9 @@ class Rig {
   DateTime now = DateTime.utc(2026, 12, 4, 9);
   List<Map<String, Object?>> served = [];
   final ops = <InAppEvent>[];
+
+  /// Thrown by enqueue when set.
+  Object? enqueueError;
   final calls = <String>[];
   final lifecycle = <String>[];
 
@@ -28,7 +33,10 @@ class Rig {
           log: Log(level: LogLevel.none),
           clock: () => now,
           fetch: (etag) async => InAppFetched(served),
-          enqueue: (op) async => ops.add(op as InAppEvent),
+          enqueue: (op) async {
+            if (enqueueError case final e?) throw e;
+            ops.add(op as InAppEvent);
+          },
           setTags: (tags) async => calls.add('tags $tags'),
           requestPermission: () async => calls.add('permission'),
           fireEvent: (name) async {
@@ -93,11 +101,18 @@ void main() {
   test(
     'app_open holds only at session start, not on a later trigger change',
     () async {
-      final r = Rig()..served = [messageJson(id: 'open')];
-      r.surface.available = false;
+      final r = Rig()
+        ..served = [
+          messageJson(
+            id: 'open',
+            triggers: [
+              {'kind': 'app_open'},
+              level,
+            ],
+          ),
+        ];
       await r.startSession();
-      r.surface.available = true;
-      r.controller.addTrigger('anything', 1);
+      r.controller.addTrigger('level', 9);
       await idle();
       expect(r.surface.shown, isEmpty);
     },
@@ -235,6 +250,179 @@ void main() {
       expect(r.surface.shown, ['m']);
     },
   );
+
+  group('display lifecycle', () {
+    test(
+      'a message that left the screen without closing frees the slot for the next one',
+      () async {
+        final r = Rig()
+          ..served = [
+            messageJson(id: 'open'),
+            messageJson(id: 'lvl', triggers: [level]),
+          ];
+        await r.startSession();
+        expect(r.surface.shown, ['open']);
+        r.surface.lose();
+        r.controller.addTrigger('level', 9);
+        await idle();
+        expect(r.surface.shown, ['open', 'lvl']);
+        expect(r.events, ['impression open', 'impression lvl']);
+        expect(r.lifecycle, [
+          'willDisplay open',
+          'didDisplay open',
+          'didDismiss open',
+          'willDisplay lvl',
+          'didDisplay lvl',
+        ]);
+      },
+    );
+
+    test('an app_open message the surface could not show is retried', () {
+      fakeAsync((async) {
+        final r = Rig()..served = [messageJson(id: 'open')];
+        r.surface.available = false;
+        r.controller.onSessionStart();
+        async.flushMicrotasks();
+        expect(r.surface.shown, isEmpty);
+        r.surface.available = true;
+        async.elapse(InAppController.appOpenRetryDelay);
+        expect(r.surface.shown, ['open']);
+        expect(r.events, ['impression open']);
+      });
+    });
+
+    test('the app_open retry stops after a few tries', () {
+      fakeAsync((async) {
+        final r = Rig()..served = [messageJson(id: 'open')];
+        r.surface.available = false;
+        r.controller.onSessionStart();
+        async.elapse(const Duration(minutes: 1));
+        expect(r.surface.attempts, 1 + InAppController.appOpenRetries);
+        r.surface.available = true;
+        async.elapse(const Duration(minutes: 1));
+        expect(r.surface.shown, isEmpty);
+      });
+    });
+
+    test(
+      'an app_open message the surface could not show waits for the next foreground',
+      () {
+        fakeAsync((async) {
+          final r = Rig()..served = [messageJson(id: 'open')];
+          r.surface.available = false;
+          r.controller.onSessionStart();
+          async.flushMicrotasks();
+          r.controller.onBackground();
+          async.elapse(const Duration(minutes: 1));
+          expect(r.surface.attempts, 1);
+          r.surface.available = true;
+          r.controller.onForeground();
+          async.flushMicrotasks();
+          expect(r.surface.shown, ['open']);
+        });
+      },
+    );
+
+    test(
+      'events that waited behind a message that failed to show do not fire later',
+      () {
+        fakeAsync((async) {
+          final r = Rig()
+            ..served = [
+              messageJson(id: 'open', priority: 5),
+              messageJson(
+                id: 'go',
+                triggers: [
+                  {'kind': 'event', 'event': 'go'},
+                ],
+              ),
+            ];
+          final gate = r.surface.gate = Completer<bool>();
+          r.controller.onSessionStart();
+          async.flushMicrotasks();
+          r.controller.onEvent('go');
+          gate.complete(false);
+          async.flushMicrotasks();
+          r.surface.gate = null;
+          async.elapse(InAppController.appOpenRetryDelay);
+          expect(r.surface.shown, ['open']);
+          r.surface.dismiss();
+          async.flushMicrotasks();
+          expect(r.surface.shown, ['open']);
+        });
+      },
+    );
+
+    test(
+      'an event while a message is being put on screen waits for it to close',
+      () async {
+        final r = Rig()
+          ..served = [
+            messageJson(id: 'open', priority: 5),
+            messageJson(
+              id: 'go',
+              triggers: [
+                {'kind': 'event', 'event': 'go'},
+              ],
+            ),
+          ];
+        final gate = r.surface.gate = Completer<bool>();
+        final started = r.startSession();
+        await idle();
+        r.controller.onEvent('go');
+        await idle();
+        expect(r.surface.attempts, 1);
+        gate.complete(true);
+        await started;
+        expect(r.surface.shown, ['open']);
+        r.surface.gate = null;
+        r.surface.dismiss();
+        await idle();
+        await idle();
+        expect(r.surface.shown, ['open', 'go']);
+      },
+    );
+
+    test(
+      'a message still closing is not mistaken for one that left the screen',
+      () async {
+        final r = Rig()
+          ..served = [
+            messageJson(id: 'open'),
+            messageJson(id: 'lvl', triggers: [level]),
+          ];
+        await r.startSession();
+        final closing = r.surface.hideGate = Completer<void>();
+        r.surface.dismiss();
+        await idle();
+        r.controller.addTrigger('level', 9);
+        await idle();
+        expect(r.surface.shown, ['open']);
+        closing.complete();
+        await idle();
+        await idle();
+        expect(r.surface.shown, ['open', 'lvl']);
+        expect(r.lifecycle.where((e) => e == 'didDismiss open'), hasLength(1));
+      },
+    );
+
+    test(
+      'a failed store write or enqueue after a show keeps the message and its callbacks',
+      () async {
+        final r = Rig(store: FailingStore())
+          ..served = [messageJson(id: 'open')]
+          ..enqueueError = StateError('queue full');
+        await r.startSession();
+        expect(r.surface.shown, ['open']);
+        expect(r.lifecycle, ['willDisplay open', 'didDisplay open']);
+        expect(r.controller.ledger.showsOf('open'), 1);
+        r.surface.dismiss();
+        await idle();
+        expect(r.surface.current, isNull);
+        expect(r.lifecycle.skip(2), ['willDismiss open', 'didDismiss open']);
+      },
+    );
+  });
 
   test(
     'session_time shows the message once its seconds have passed in the foreground',

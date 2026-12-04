@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:signalpost_flutter/src/core/storage.dart';
 import 'package:signalpost_flutter/src/inapp/controller.dart';
 import 'package:signalpost_flutter/src/inapp/model.dart';
 
@@ -106,6 +107,12 @@ InAppMessage message({
 class FakeSurface implements InAppSurface {
   final shown = <String>[];
   bool available = true;
+
+  /// How many times the controller asked to show a message, shown or not.
+  int attempts = 0;
+
+  /// When set, show waits for it, so a test can act while a message is being put on screen.
+  Completer<bool>? gate;
   InAppMessage? current;
   void Function(String, InAppAction)? _onClick;
   void Function()? _onDismiss;
@@ -116,6 +123,9 @@ class FakeSurface implements InAppSurface {
     required void Function(String clickId, InAppAction action) onClick,
     required void Function() onDismiss,
   }) async {
+    attempts++;
+    final g = gate;
+    if (g != null && !await g.future) return false;
     if (!available) return false;
     current = message;
     shown.add(message.id);
@@ -124,8 +134,21 @@ class FakeSurface implements InAppSurface {
     return true;
   }
 
+  /// When set, hide takes the message off screen at once but completes only with it, like a
+  /// closing animation.
+  Completer<void>? hideGate;
+
   @override
-  Future<void> hide() async => current = null;
+  Future<void> hide() async {
+    current = null;
+    await hideGate?.future;
+  }
+
+  @override
+  bool get isShowing => current != null;
+
+  /// The app replaced what the message sat on: it is gone without a dismissal.
+  void lose() => current = null;
 
   void tapButton(String id) {
     final b = current!.buttons.firstWhere((b) => b.id == id);
@@ -142,3 +165,10 @@ class FakeSurface implements InAppSurface {
 
 /// Lets a test wait for scheduled work without a fake clock.
 Future<void> idle() => Future<void>.delayed(Duration.zero);
+
+/// A store whose writes fail, like a full disk.
+class FailingStore extends MemoryStore {
+  @override
+  Future<void> write(String key, String value) async =>
+      throw StateError('disk full');
+}

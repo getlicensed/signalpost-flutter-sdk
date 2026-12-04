@@ -99,6 +99,13 @@ class OverlaySurface implements InAppSurface {
     }
   }
 
+  @override
+  bool get isShowing => switch (_shown) {
+    null => false,
+    _ShownRoute(:final route) => route.isActive,
+    _ShownEntry(:final entry) => entry.mounted,
+  };
+
   Future<NavigatorState?> _waitForNavigator() async {
     final deadline = DateTime.now().add(navigatorTimeout);
     while (true) {

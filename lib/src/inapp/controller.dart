@@ -22,6 +22,10 @@ abstract interface class InAppSurface {
 
   /// Takes the message off screen and completes when it is gone.
   Future<void> hide();
+
+  /// Whether the message it last showed is still on screen. False once the app replaced what the
+  /// message sat on, such as its root navigator, without the message closing.
+  bool get isShowing;
 }
 
 /// Used until a real surface is attached; shows nothing.
@@ -35,6 +39,8 @@ class NoSurface implements InAppSurface {
   }) async => false;
   @override
   Future<void> hide() async {}
+  @override
+  bool get isShowing => false;
 }
 
 /// Opens [url] in an in-app browser view when [inApp], else hands it to the system (the browser,
@@ -61,6 +67,11 @@ class InAppController {
   });
 
   static const cacheKey = 'signalpost.inapp_cache';
+
+  /// How often a session retries showing its app_open message after the surface could not show it,
+  /// and how long it waits between tries.
+  static const appOpenRetries = 3;
+  static const appOpenRetryDelay = Duration(seconds: 2);
   static const storageKeys = [cacheKey, ShowLedger.storageKey];
 
   final KeyValueStore store;
@@ -89,6 +100,15 @@ class InAppController {
   final List<Timer> _timers = [];
 
   InAppMessage? _showing;
+
+  /// True while [_showing] is being put on screen, before the surface says whether it could.
+  bool _presenting = false;
+
+  /// Set when the surface could not show the session's app_open message; cleared once one shows or
+  /// none is due. Retried on a timer and on the next foreground, [_appOpenTriesLeft] times.
+  bool _appOpenPending = false;
+  int _appOpenTriesLeft = 0;
+  Timer? _appOpenRetry;
 
   /// Set by the first click or dismissal, so a double tap runs one action.
   bool _settled = false;
@@ -163,6 +183,9 @@ class InAppController {
   Future<void> onSessionStart() async {
     _foreground = true;
     _sessionStart = clock();
+    _appOpenPending = false;
+    _appOpenTriesLeft = appOpenRetries;
+    _appOpenRetry?.cancel();
     await _fetchThenEvaluate();
   }
 
@@ -177,18 +200,22 @@ class InAppController {
     if (_foreground) return;
     _foreground = true;
     _scheduleTimers();
-    _evaluate();
+    _evaluate(appOpen: _appOpenPending);
   }
 
   void onBackground() {
     _foreground = false;
     _cancelTimers();
+    _appOpenRetry?.cancel();
   }
 
   /// A custom event fired on this device.
   void onEvent(String name) => _evaluate(events: {name});
 
-  void dispose() => _cancelTimers();
+  void dispose() {
+    _cancelTimers();
+    _appOpenRetry?.cancel();
+  }
 
   Future<void> _fetchThenEvaluate() async {
     _awaitingDevice = false;
@@ -197,7 +224,11 @@ class InAppController {
       case InAppFetched(:final data, :final etag):
         _messages = InAppMessage.parseAll(data, onSkip: log.warn);
         _etag = etag;
-        await store.write(cacheKey, jsonEncode({'etag': etag, 'data': data}));
+        try {
+          await store.write(cacheKey, jsonEncode({'etag': etag, 'data': data}));
+        } on Object catch (e) {
+          log.error('In-app cache not saved: $e');
+        }
       case InAppNotModified():
         break;
       case InAppFetchFailed(:final reason):
@@ -240,6 +271,19 @@ class InAppController {
   }
 
   void _evaluate({bool appOpen = false, Set<String> events = const {}}) {
+    final shown = _showing;
+    if (shown != null && !_presenting && !_settled && !surface.isShowing) {
+      log.warn(
+        'In-app message ${shown.id} left the screen without closing; '
+        'treating it as gone',
+      );
+      _showing = null;
+      _notify((l) => l.onDidDismiss?.call(shown));
+      appOpen |= _deferredAppOpen;
+      events = {...events, ..._deferredEvents};
+      _deferredAppOpen = false;
+      _deferredEvents.clear();
+    }
     if (_showing != null) {
       _deferredAppOpen |= appOpen;
       _deferredEvents.addAll(events);
@@ -258,14 +302,16 @@ class InAppController {
       ledger,
       now,
     );
-    if (m != null) unawaited(_display(m));
+    if (appOpen && m == null) _appOpenPending = false;
+    if (m != null) unawaited(_display(m, appOpen: appOpen));
   }
 
-  Future<void> _display(InAppMessage m) async {
+  Future<void> _display(InAppMessage m, {required bool appOpen}) async {
     _showing = m;
     _settled = false;
+    _presenting = true;
     _notify((l) => l.onWillDisplay?.call(m));
-    final bool shown;
+    var shown = false;
     try {
       shown = await surface.show(
         m,
@@ -278,18 +324,22 @@ class InAppController {
       );
     } on Object catch (e) {
       log.error('In-app message ${m.id} failed to show: $e');
-      _showing = null;
-      return;
     }
+    _presenting = false;
     if (!shown) {
       log.info('In-app message ${m.id} could not be shown now');
-      _showing = null;
+      _notShown(appOpen: appOpen);
       return;
     }
+    if (appOpen) _appOpenPending = false;
     final at = clock();
     ledger.record(m.id, at);
-    await store.write(ShowLedger.storageKey, ledger.encode());
-    await enqueue(
+    try {
+      await store.write(ShowLedger.storageKey, ledger.encode());
+    } on Object catch (e) {
+      log.error('In-app show counts not saved: $e');
+    }
+    await _record(
       InAppEvent(
         messageId: m.id,
         type: InAppEventType.impression,
@@ -299,10 +349,45 @@ class InAppController {
     _notify((l) => l.onDidDisplay?.call(m));
   }
 
+  /// After the surface could not show a message. An app_open check, including one that waited
+  /// behind it, is retried a few times this session. Events that waited behind it are dropped: an
+  /// event trigger is about the moment the event fired, and that has passed.
+  void _notShown({required bool appOpen}) {
+    _showing = null;
+    final retry = appOpen || _deferredAppOpen;
+    if (_deferredEvents.isNotEmpty) {
+      log.info('Dropping in-app events $_deferredEvents that waited for it');
+    }
+    _deferredAppOpen = false;
+    _deferredEvents.clear();
+    if (!retry) return;
+    if (_appOpenTriesLeft <= 0) {
+      _appOpenPending = false;
+      log.warn('Gave up showing the app_open in-app message this session');
+      return;
+    }
+    _appOpenTriesLeft--;
+    _appOpenPending = true;
+    _appOpenRetry?.cancel();
+    _appOpenRetry = Timer(appOpenRetryDelay, () {
+      if (_appOpenPending) _evaluate(appOpen: true);
+    });
+  }
+
+  /// Queues an event for the server. A failure is logged, never thrown, so a full disk cannot
+  /// leave a message stuck on screen or skip the lifecycle callbacks.
+  Future<void> _record(InAppEvent event) async {
+    try {
+      await enqueue(event);
+    } on Object catch (e) {
+      log.error('In-app ${event.type.name} not queued: $e');
+    }
+  }
+
   Future<void> _onClick(InAppMessage m, String id, InAppAction action) async {
     if (_showing != m || _settled) return;
     _settled = true;
-    await enqueue(
+    await _record(
       InAppEvent(
         messageId: m.id,
         type: InAppEventType.click,
@@ -357,7 +442,7 @@ class InAppController {
   Future<void> _close(InAppMessage m, {required bool dismissed}) async {
     if (_showing != m) return;
     if (dismissed) {
-      await enqueue(
+      await _record(
         InAppEvent(
           messageId: m.id,
           type: InAppEventType.dismiss,
