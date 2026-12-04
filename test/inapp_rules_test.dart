@@ -155,6 +155,24 @@ void main() {
       expect(ledger.allows(m, now.add(const Duration(days: 1))), isFalse);
     });
 
+    test(
+      'a last show in the future, after the clock went back, allows a show',
+      () {
+        final m = message(
+          frequency: {
+            'type': 'repeat',
+            'max_shows': 3,
+            'min_interval_minutes': 60,
+          },
+        );
+        final ledger = ShowLedger()
+          ..record(m.id, now.add(const Duration(days: 2)));
+        expect(ledger.allows(m, now), isTrue);
+        ledger.record(m.id, now);
+        expect(ledger.allows(m, now.add(const Duration(minutes: 59))), isFalse);
+      },
+    );
+
     test('the show count survives a restart', () {
       final m = message(frequency: {'type': 'once'});
       final first = ShowLedger()..record(m.id, now);

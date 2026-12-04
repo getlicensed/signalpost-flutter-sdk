@@ -80,6 +80,8 @@ class ShowLedger {
     final seen = _shows[m.id];
     if (seen == null) return true;
     if (seen.shows >= m.frequency.maxShows) return false;
+    // A last show in the future means the clock went back; waiting for it could take days.
+    if (seen.lastShownAt.isAfter(now)) return true;
     return now.difference(seen.lastShownAt) >= m.frequency.minInterval;
   }
 
