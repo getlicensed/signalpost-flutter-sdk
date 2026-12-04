@@ -13,7 +13,7 @@ You need:
 1. Sign in to the console and open the app you want to test.
 2. Open **Settings**, then **API keys & IDs**.
 3. Note the **App ID**, for example `hrms`.
-4. Select **Add API key**. Choose kind **Client**, name it `tester-<your name>`, and select **Create key**.
+4. Select **Add key**. Choose kind **Client**, name it `tester-<your name>`, and select **Create key**.
 5. Copy the key now. It starts with `pk_` and is shown only once. Keep it in your password manager.
 
 Never use a **Server** key (`sk_`) in the tester app. A server key can send pushes to every user.
@@ -65,12 +65,12 @@ To test against a Mac on the same Wi-Fi (`make run-live`), use `http://<mac-lan-
 
 1. On **Actions**, enter an external id such as `tester_01` and select **Log in**.
 2. Add a tag: key `department`, value `qa`, then select the plus button.
-3. In the console, open **Audience**, then **Users & devices**, and search for `tester_01`. The device shows the external id and the tag.
+3. In the console, open **Audience**, then **Users & subscriptions**, and search for `tester_01`. The device shows the external id and the tag.
 4. Select **Log out** in the app. After a few seconds the console shows no external id for the device.
 
 ## 6. Send a test push from the console
 
-1. In the console, open **Messages**, then **Push**, and select **New push notification**.
+1. In the console, open **Messages**, then **Push**, and select **New push**.
 2. Under **Audience**, choose **Send to specific devices** and paste the device id.
 3. Under **Message**, enter a title and a body. Optional: enter a **Launch URL or deep link** such as `hrms://test`, and an **Image URL** (HTTPS).
 4. Select **Review and send**, then send.
@@ -110,7 +110,7 @@ Outcomes appear in the console once the server supports them (phase 1). Before t
 
 ## 10. In-app messages
 
-1. In the console, open **Messages**, then **In-app**, and create a message. Use layout **Modal**, one trigger **Custom trigger** `level` **is greater than** `5`, and frequency **show once**. Activate it.
+1. In the console, open **Messages**, then **In-app**, and create a message. Use layout **Modal**, one trigger **Custom trigger** `level` **is greater than** `5`, and **How often one device shows it** set to **Once**. Activate it.
 2. Close the app fully and open it again, so it fetches the new message.
 3. Open the **In-app** tab. Enter key `level`, value `6`, and select the plus button. The message appears.
 4. Select a button. Open the **Log** tab: you see "In-app will display", "In-app displayed", "In-app click" and "In-app dismissed".

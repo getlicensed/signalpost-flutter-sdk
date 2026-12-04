@@ -51,7 +51,7 @@ await Signalpost.login('emp_1042');
 await Signalpost.User.addTags({'department': 'finance', 'role': 'manager'});
 ```
 
-Get the client key (`pk_...`) from the console: Settings, API keys. Put only the client key in the app. A server key (`sk_...`) can send pushes to every user, so it must stay on your servers. `initialize` refuses any key that does not start with `pk_`.
+Get the client key (`pk_...`) from the console: **Settings**, then **API keys & IDs**. Set `apiUrl` to the public SDK endpoint, not the internal host. Put only the client key in the app. A server key (`sk_...`) can send pushes to every user, so it must stay on your servers. `initialize` refuses any key that does not start with `pk_`.
 
 ## iOS setup
 
