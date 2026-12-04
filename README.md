@@ -5,6 +5,7 @@ Flutter SDK for Signalpost, the company push service. Add the package, call `ini
 - iOS talks to APNs directly. It does not use Firebase.
 - Android uses Firebase Cloud Messaging and its own messaging service, which builds the notifications itself.
 - Payload format: [PAYLOAD.md](PAYLOAD.md). Dart and native contract: [CHANNEL.md](CHANNEL.md). Manual test guide: [TESTING.md](TESTING.md).
+- To integrate a company app end to end (console, Apple, Firebase, this SDK, sends from your backend, go-live), follow [docs/integration-guide.md](../../docs/integration-guide.md).
 
 ## Install
 
