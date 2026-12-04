@@ -3,14 +3,19 @@ import Foundation
 /// Reads the push subscription id the previous push SDK left on this install, so the first registration
 /// can claim the device imported under that id. Read-only. Not verified on a device; the layout comes
 /// from the OneSignal iOS SDK 5.x source: the string OSUD_PUSH_SUBSCRIPTION_ID in the App Group suite
-/// (Info.plist OneSignal_app_groups_key, else group.<bundle id>.onesignal), then the subscription_id
+/// (Info.plist OneSignal_app_groups_key, else group.<bundle id>.onesignal), then in UserDefaults.standard
+/// (an app without an App Group), then the subscription_id
 /// field of onesignal_identity.json in that group's container or in Application Support.
 enum PreviousProvider {
   static func subscriptionId() -> String? {
     let group = Bundle.main.object(forInfoDictionaryKey: "OneSignal_app_groups_key") as? String
       ?? Bundle.main.bundleIdentifier.map { "group.\($0).onesignal" }
-    if let group = group, let id = UserDefaults(suiteName: group)?.string(forKey: "OSUD_PUSH_SUBSCRIPTION_ID"), usable(id) {
-      return id
+    // An app without an App Group keeps the SDK's defaults in UserDefaults.standard instead.
+    let suites = [group.flatMap { UserDefaults(suiteName: $0) }, UserDefaults.standard]
+    for case let defaults? in suites {
+      if let id = defaults.string(forKey: "OSUD_PUSH_SUBSCRIPTION_ID"), usable(id) {
+        return id
+      }
     }
     var files: [URL] = []
     if let group = group, let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) {
