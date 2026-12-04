@@ -85,6 +85,14 @@ class FakePlatform implements SignalpostPlatform {
   Future<void> removeGroupedNotifications(String group) async =>
       calls.add('removeGroup:$group');
 
+  final openedUrls = <String>[];
+
+  @override
+  Future<bool> openUrl(String url, {required bool inApp}) async {
+    openedUrls.add('${inApp ? 'app' : 'system'} $url');
+    return true;
+  }
+
   @override
   Future<void> setReceiptTarget(ReceiptTarget? target) async =>
       receiptTargets.add(target);

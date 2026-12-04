@@ -31,6 +31,7 @@ void main() {
         'getPermission' => 'denied',
         'requestPermission' => 'granted',
         'canRequestPermission' => true,
+        'openUrl' => (call.arguments as Map)['url'] != 'nope://x',
         _ => null,
       };
     });
@@ -119,6 +120,22 @@ void main() {
       ],
     );
   });
+
+  test(
+    'openUrl sends the url and target and returns whether it opened',
+    () async {
+      final p = MethodChannelPlatform();
+      expect(await p.openUrl('https://example.com', inApp: true), isTrue);
+      expect(await p.openUrl('nope://x', inApp: false), isFalse);
+      expect(
+        [for (final c in calls) c.arguments],
+        [
+          {'url': 'https://example.com', 'inApp': true},
+          {'url': 'nope://x', 'inApp': false},
+        ],
+      );
+    },
+  );
 
   test(
     'decodes every event type from the event channel and skips unknown ones',

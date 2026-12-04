@@ -145,6 +145,10 @@ abstract interface class SignalpostPlatform {
   Future<void> removeNotification(int id);
   Future<void> removeGroupedNotifications(String group);
 
+  /// Opens [url]: an http(s) page in an in-app browser view when [inApp], else whatever the system
+  /// opens it with (the browser, or the app that owns a deep link's scheme). False when nothing can.
+  Future<bool> openUrl(String url, {required bool inApp});
+
   /// Stores [target] for native receipt posting; null stops it.
   Future<void> setReceiptTarget(ReceiptTarget? target);
 }

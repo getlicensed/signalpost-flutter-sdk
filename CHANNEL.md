@@ -19,6 +19,8 @@ Dart calls native. Every argument map uses string keys.
 | `removeGroupedNotifications` | `{group: String}` | null. Android only; iOS no-ops. |
 | `setReceiptTarget` | `{apiUrl: String, clientKey: String, deviceId: String}`, or null to clear | null. Native stores it (Android shared preferences, iOS App Group defaults) and posts `POST /v1/events/received` to it for each Signalpost push, without Dart. Dart sends it when the device id first exists or changes, and null while consent is missing. |
 
+| `openUrl` | `{url: String, inApp: bool}` | bool: something opened it. Used by in-app message buttons. With `inApp` and an http(s) URL, Android sends a VIEW intent with the Custom Tabs session extra (a browser tab over the app; no androidx.browser dependency) and iOS presents an `SFSafariViewController`. Otherwise both hand the URL to the system (Android VIEW intent, iOS `UIApplication.open`), which opens the browser or the app that owns a deep link's scheme. False when no app can open it. |
+
 Permission strings: `granted`, `denied`, `provisional`, `not_determined`.
 
 `DeviceInfo` map:

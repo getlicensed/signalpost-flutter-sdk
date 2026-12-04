@@ -22,12 +22,6 @@ abstract interface class InAppSurface {
 
   /// Takes the message off screen and completes when it is gone.
   Future<void> hide();
-
-  /// Opens an http(s) page in an in-app browser view, or in the browser when [external].
-  Future<bool> openUrl(Uri url, {required bool external});
-
-  /// Tries to open an app link such as `hrms://leave/88`.
-  Future<bool> openLink(String link);
 }
 
 /// Used until a real surface is attached; shows nothing.
@@ -41,11 +35,11 @@ class NoSurface implements InAppSurface {
   }) async => false;
   @override
   Future<void> hide() async {}
-  @override
-  Future<bool> openUrl(Uri url, {required bool external}) async => false;
-  @override
-  Future<bool> openLink(String link) async => false;
 }
+
+/// Opens [url] in an in-app browser view when [inApp], else hands it to the system (the browser,
+/// or the app that owns a deep link's scheme). Completes false when nothing could open it.
+typedef OpenUrl = Future<bool> Function(String url, {required bool inApp});
 
 typedef InAppFetch = Future<InAppFetchResult> Function(String? etag);
 
@@ -62,6 +56,7 @@ class InAppController {
     required this.setTags,
     required this.requestPermission,
     required this.fireEvent,
+    required this.openUrl,
     this.surface = const NoSurface(),
   });
 
@@ -76,6 +71,7 @@ class InAppController {
   final Future<void> Function(Map<String, String?> tags) setTags;
   final Future<void> Function() requestPermission;
   final Future<void> Function(String name) fireEvent;
+  final OpenUrl openUrl;
   InAppSurface surface;
 
   final clickListeners = <void Function(InAppMessageClickEvent)>[];
@@ -133,6 +129,8 @@ class InAppController {
     if (!value) _evaluate();
   }
 
+  void addTrigger(String key, Object value) => addTriggers({key: value});
+
   void addTriggers(Map<String, Object> values) {
     final valid = <String, Object>{};
     for (final MapEntry(:key, :value) in values.entries) {
@@ -148,6 +146,8 @@ class InAppController {
     _triggers.addAll(valid);
     _evaluate();
   }
+
+  void removeTrigger(String key) => removeTriggers([key]);
 
   void removeTriggers(Iterable<String> keys) {
     final before = _triggers.length;
@@ -327,13 +327,16 @@ class InAppController {
       case CloseAction():
         break;
       case UrlAction(:final url, :final external):
-        if (!await surface.openUrl(url, external: external)) {
+        if (!await openUrl(url.toString(), inApp: !external)) {
           log.warn('Could not open $url');
         }
       case DeepLinkAction(:final url):
-        // Like a push tap: the app's click listener routes the link. With no listener, try the OS.
+        // Like a push tap: the app's click listener routes the link. With no listener, the system
+        // gets it, which opens this app (or another) when it owns the scheme.
         if (clickListeners.isEmpty && Uri.tryParse(url)?.hasScheme == true) {
-          if (!await surface.openLink(url)) log.warn('Could not open $url');
+          if (!await openUrl(url, inApp: false)) {
+            log.warn('Could not open $url');
+          }
         }
       case TagsAction(:final tags):
         await setTags(tags);

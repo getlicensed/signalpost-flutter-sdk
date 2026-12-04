@@ -13,7 +13,7 @@ foreground, background and tap events to the signalpost_flutter Dart package.
   s.source_files     = 'Classes/**/*', 'ServiceExtension/SignalpostReceipts.swift'
   s.dependency 'Flutter'
   s.platform         = :ios, '13.0'
-  s.frameworks       = 'UserNotifications'
+  s.frameworks       = 'UserNotifications', 'SafariServices'
 
   # Flutter.framework does not contain a i386 slice.
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES', 'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'i386' }

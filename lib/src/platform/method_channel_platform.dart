@@ -90,4 +90,12 @@ class MethodChannelPlatform implements SignalpostPlatform {
   @override
   Future<void> setReceiptTarget(ReceiptTarget? target) =>
       _methods.invokeMethod<void>('setReceiptTarget', target?.toMap());
+
+  @override
+  Future<bool> openUrl(String url, {required bool inApp}) async =>
+      await _methods.invokeMethod<bool>('openUrl', {
+        'url': url,
+        'inApp': inApp,
+      }) ??
+      false;
 }

@@ -51,6 +51,9 @@ class SignalpostEngine {
       setTags: _setInAppTags,
       requestPermission: () => requestPermission(fallbackToSettings: true),
       fireEvent: addOutcome,
+      openUrl: (url, {required inApp}) async =>
+          await _guard('openUrl', () => platform.openUrl(url, inApp: inApp)) ??
+          false,
     );
   }
 

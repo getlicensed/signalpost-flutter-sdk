@@ -79,6 +79,9 @@ public class SignalpostFlutterPlugin: NSObject, FlutterPlugin, FlutterStreamHand
     case "setReceiptTarget":
       SignalpostReceipts.saveTarget(call.arguments as? [String: Any])
       result(nil)
+    case "openUrl":
+      guard let url = args["url"] as? String else { return result(false) }
+      UrlOpener.open(url, inApp: args["inApp"] as? Bool ?? false) { result($0) }
     default:
       result(FlutterMethodNotImplemented)
     }

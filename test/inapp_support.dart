@@ -100,7 +100,6 @@ InAppMessage message({
 /// A surface that records what it shows and lets the test tap or dismiss.
 class FakeSurface implements InAppSurface {
   final shown = <String>[];
-  final opened = <String>[];
   bool available = true;
   InAppMessage? current;
   void Function(String, InAppAction)? _onClick;
@@ -122,18 +121,6 @@ class FakeSurface implements InAppSurface {
 
   @override
   Future<void> hide() async => current = null;
-
-  @override
-  Future<bool> openUrl(Uri url, {required bool external}) async {
-    opened.add('${external ? 'browser' : 'app'} $url');
-    return true;
-  }
-
-  @override
-  Future<bool> openLink(String link) async {
-    opened.add('link $link');
-    return true;
-  }
 
   void tapButton(String id) {
     final b = current!.buttons.firstWhere((b) => b.id == id);

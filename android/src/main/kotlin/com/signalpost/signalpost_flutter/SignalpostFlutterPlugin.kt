@@ -165,6 +165,9 @@ class SignalpostFlutterPlugin :
                     Store.saveReceiptTarget(context, target)
                     result.success(null)
                 }
+                "openUrl" -> result.success(
+                    UrlOpener.open(context, activity, call.argument<String>("url")!!, call.argument<Boolean>("inApp") == true),
+                )
                 else -> result.notImplemented()
             }
         } catch (t: Throwable) {
