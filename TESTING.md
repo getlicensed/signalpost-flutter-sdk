@@ -99,6 +99,17 @@ Outcomes appear in the console once the server supports them (phase 1). Before t
 2. Add a tag on **Actions**. The console does not show it.
 3. Turn on **Privacy consent given**. Within a few seconds the console shows the tag.
 
+## 10. In-app messages
+
+1. In the console, open **Messages**, then **In-app**, and create a message. Use layout **Modal**, one trigger **Custom trigger** `level` **is greater than** `5`, and frequency **show once**. Activate it.
+2. Close the app fully and open it again, so it fetches the new message.
+3. Open the **In-app** tab. Enter key `level`, value `6`, and select the plus button. The message appears.
+4. Select a button. Open the **Log** tab: you see "In-app will display", "In-app displayed", "In-app click" and "In-app dismissed".
+5. Set `level` to `7`. The message does not appear again, because it shows once.
+6. For an event trigger, create a message with trigger **Custom event** `checkout_done`, then select **Fire event** on the **In-app** tab.
+7. Turn on **Pause in-app messages** and fire the event again. Nothing appears. Turn it off: the message appears only if its triggers still hold, and an event trigger holds only at the moment the event fires.
+8. Check each layout (modal, full screen, top banner, bottom banner) in light and dark mode. The close button and the content stay clear of the notch and the home indicator.
+
 ## Report a problem
 
 Include the phone model and OS version, the device id from the **Device** tab, the time you sent the push, and a screenshot of the **Log** tab.

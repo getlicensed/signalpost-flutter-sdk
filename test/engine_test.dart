@@ -50,7 +50,7 @@ void main() {
         'app_version': '3.4.1',
         'os_version': '15',
         'device_model': 'Google Pixel 8',
-        'sdk_version': '0.2.0',
+        'sdk_version': '0.3.0',
         'notification_permission': 'granted',
         'push_enabled': true,
       });

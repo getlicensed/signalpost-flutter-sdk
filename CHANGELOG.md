@@ -1,3 +1,9 @@
+## 0.3.0
+
+- In-app messages: `Signalpost.InAppMessages` with triggers, `paused`, and click and lifecycle listeners. The SDK fetches messages at session start with `If-None-Match`, caches them across restarts (a failed fetch keeps the cache), evaluates triggers and frequency on the device, and draws modal, full screen, top banner and bottom banner layouts over the app with no setup beyond `initialize`.
+- Impressions, clicks and dismissals go through the persistent queue as `POST /v1/inapp/events`, with `occurred_at` fixed when the event happens so retries count once.
+- New channel method `openUrl` (Android VIEW intent with the Custom Tabs extra, iOS `SFSafariViewController` or `UIApplication.open`). The iOS pod links SafariServices. No new package dependencies.
+
 ## 0.2.0
 
 - `optOut` and `optIn` set `push_enabled` on the device instead of deleting it, so the device id, tags and user id stay. A `delete_device` left in a 0.1.0 queue is dropped.

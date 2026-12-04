@@ -1,6 +1,6 @@
 # signalpost_flutter
 
-Flutter SDK for Signalpost, the company push service. Add the package, call `initialize`, ask for permission and log the user in. The SDK registers the device, keeps it up to date, shows notifications, reports taps, and records sessions and outcomes.
+Flutter SDK for Signalpost, the company push service. Add the package, call `initialize`, ask for permission and log the user in. The SDK registers the device, keeps it up to date, shows notifications and in-app messages, reports taps, and records sessions and outcomes.
 
 - iOS talks to APNs directly. It does not use Firebase.
 - Android uses Firebase Cloud Messaging and its own messaging service, which builds the notifications itself.
@@ -172,6 +172,49 @@ All members are static. Every method is safe to call before `initialize`: calls 
 
 The server credits an outcome to a push the device opened (direct) or received (influenced) in the last 24 hours.
 
+### Signalpost.InAppMessages
+
+In-app messages are written in the console (Messages, In-app) and shown inside the app while it is open. `initialize` is the only setup: the SDK finds your app's navigator and draws messages over it, under `MaterialApp`, `CupertinoApp` or `WidgetsApp`.
+
+```dart
+Signalpost.InAppMessages.addTrigger('level', 6);
+Signalpost.InAppMessages.addClickListener((event) {
+  if (event.action is DeepLinkAction) router.go(event.url!);
+});
+```
+
+| Member | What it does |
+| --- | --- |
+| `addTrigger(key, value)` / `addTriggers(map)` | Sets custom triggers on this device. Values are `String`, `num` or `bool`. Triggers live in memory only and are gone after a restart. Each change checks the messages again. |
+| `removeTrigger(key)` / `removeTriggers(keys)` / `clearTriggers()` | Removes triggers. |
+| `triggers` | The triggers set now. |
+| `paused` | Get or set. While `true`, no new message shows; triggers and events are still recorded. A message already on screen stays. Setting it to `false` checks again. |
+| `addClickListener(fn)` / `removeClickListener(fn)` | `fn(InAppMessageClickEvent)` runs when the user taps a button or the image. It has `message`, `clickId` (the button id, or `image`), `action` and `url`. |
+| `addLifecycleListener(listener)` / `removeLifecycleListener(listener)` | `InAppLifecycleListener(onWillDisplay:, onDidDisplay:, onWillDismiss:, onDidDismiss:)`, each called with the `InAppMessage`. Pass only the callbacks you need. |
+
+When a message shows:
+
+- **Fetch.** At each session start the SDK fetches `GET /v1/inapp/messages` with the last `ETag`. The list is cached on the device and survives restarts. A 304 keeps the cache. A network error, a 5xx or a 404 also keeps it, so messages still show offline. Only a 200 replaces it.
+- **Triggers.** Every trigger of a message must hold. `app_open` holds only in the check at session start. `session_time` holds once that many seconds of the session have passed in the foreground. A custom trigger compares your value with the message's: numbers compare as numbers, and a numeric string such as `"6"` counts as a number; `greater_than` and `less_than` are false when your value is not a number; `not_equals` holds when the key is not set. An `event` trigger holds when that custom event fires, through `Signalpost.Session.addOutcome` or a button's event action.
+- **Checks.** At session start, on every trigger change, on every custom event, and when a `session_time` threshold passes.
+- **Frequency.** The device counts shows per message, also across restarts. A "once" message shows one time; a repeating message shows up to its maximum, with at least its interval between shows. A show counts when the message is on screen.
+- **Choice.** One message at a time: the highest priority, then the newest, then the larger id. A message triggered while another is on screen waits until it closes.
+
+Layouts are a centered modal, full screen, a top banner and a bottom banner. Modal and full screen messages close with the back button; banners leave the app usable and close with a swipe. Messages respect safe areas, follow dark mode when they use the default colours (custom colours are kept), label every control for screen readers, and have a 48 by 48 close button. The image is downloaded before the message appears; if it fails or takes more than 5 seconds, the message shows without it.
+
+Every button action also closes the message and records a click:
+
+| Action | What the SDK does |
+| --- | --- |
+| Close | Closes the message. |
+| Open a URL | Opens the page in an in-app browser view (Android Custom Tab, iOS Safari view) or in the browser, as the message says. |
+| Open a deep link | Gives the link to your click listener. With no click listener, hands it to the system, which opens the app that owns its scheme. |
+| Set tags | Sets or removes tags, like `User.addTags` and `removeTags`. |
+| Ask for push permission | Runs `Notifications.requestPermission(fallbackToSettings: true)`. |
+| Fire a custom event | Sends it like `Session.addOutcome`, which can trigger another message once this one closes. |
+
+Impressions, clicks and dismissals go through the same queue as other calls (`POST /v1/inapp/events`). Each event carries the time it happened (`occurred_at`), fixed when it happens and sent unchanged on every retry, so the server counts a retried event once.
+
 ### How the SDK talks to the server
 
 - The first run registers the device (`PUT /v1/devices`) once a push token exists. Later runs send a `PATCH` only when a field changed: token, permission, app version, OS version, model, language, time zone, user id, tags or opt-out (`push_enabled`).
@@ -184,7 +227,7 @@ The server credits an outcome to a push the device opened (direct) or received (
 
 ### Placeholders
 
-`Signalpost.InAppMessages` (in-app messages) and `Signalpost.LiveActivities` (iOS Live Activities) are planned and not available yet. Location is not collected.
+`Signalpost.LiveActivities` (iOS Live Activities) is planned and not available yet. Location is not collected.
 
 ## Coming from OneSignal
 
@@ -218,7 +261,7 @@ The shape is the same: static namespaces, listeners and observers. Most calls ke
 | `additionalData` | `additionalData` |
 | `OneSignal.User.getOnesignalId()` | `Signalpost.User.pushSubscription.id` |
 | Aliases, email and SMS subscriptions | Not available |
-| `OneSignal.InAppMessages`, `OneSignal.LiveActivities`, `OneSignal.Location` | Not available yet |
+| `OneSignal.LiveActivities`, `OneSignal.Location` | Not available yet |
 
 Differences to know:
 
@@ -241,4 +284,6 @@ Differences to know:
 | Grey square icon on Android | Set `com.signalpost.default_notification_icon` to a white-on-transparent drawable. |
 | A tap does nothing | Add a click listener. The SDK reports `event.result.url` but does not open it. |
 | Outcomes or sessions do not show in the console | The server may predate them; the log shows `server does not support ... (404)`. |
+| An in-app message never shows | Set `LogLevel.info`. Check that `paused` is false, every trigger holds (an `app_open` message shows only at session start, which needs 30 seconds in the background), and the message has not reached its frequency cap on this device. |
+| An in-app button does not open a deep link | A click listener is set, so the SDK leaves routing to it. Route `event.url` in the listener. |
 | Nothing is sent at all | `consentRequired(true)` is set and `consentGiven(true)` was never called. |
