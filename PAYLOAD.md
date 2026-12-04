@@ -39,7 +39,7 @@ A send (`POST /v1/notifications`) maps to the device payload as follows. With `a
 | `android_delivery` | not used | `notification` (the default) or `sdk`. Absent means the app's "Android delivery" setting. |
 | (server) notification id | top-level `signalpost_notification_id` | `data.signalpost_notification_id` |
 
-`buttons` is an array of at most 3 `{id, text, icon?, url?}`. `id` matches `^[A-Za-z0-9_-]{1,64}$` and is unique in the push. `text` is 1 to 64 characters. `icon` is up to 64 characters: an Android drawable name or an iOS SF Symbol name. `url` follows the same rules as `url`: an absolute URI or app deep link of up to 2048 characters. The JSON string holds `id` and `text`, then `icon` and `url` only when set, in that order.
+`buttons` is an array of at most 3 `{id, text, icon?, url?}`. `id` matches `^[A-Za-z0-9_-]{1,64}$` and is unique in the push. `text` is 1 to 64 characters. `icon` is up to 64 characters: an Android drawable name or an iOS SF Symbol name. `url` follows the same rules as `url`: an absolute URI or app deep link of up to 2048 characters, with none of the schemes the server refuses (`javascript`, `data`, `file`, `content`, `intent`, `vbscript`, `blob`, `about`, `chrome`). The JSON string holds `id` and `text`, then `icon` and `url` only when set, in that order.
 
 Every visible push, one with a `title` or `body`, carries `aps.mutable-content: 1`, both from the APNs provider and in FCM's `apns` block. The SDK's Notification Service Extension then runs for every visible push: it posts the received receipt, attaches the image, adds the buttons and applies a badge increment.
 

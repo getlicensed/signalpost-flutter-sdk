@@ -5,8 +5,15 @@ import UIKit
 enum UrlOpener {
   /// An http(s) page with `inApp` opens in a Safari view over the app. Anything else goes to
   /// `UIApplication.open`, which needs no `LSApplicationQueriesSchemes` entry for custom schemes.
+  /// Schemes that run code or read local data; the server and the Dart side refuse the same list.
+  static let deniedSchemes: Set<String> = [
+    "javascript", "data", "file", "content", "intent", "vbscript", "blob", "about", "chrome",
+  ]
+
   static func open(_ string: String, inApp: Bool, completion: @escaping (Bool) -> Void) {
-    guard let url = URL(string: string), url.scheme != nil else { return completion(false) }
+    guard let url = URL(string: string), let scheme = url.scheme?.lowercased(),
+      !deniedSchemes.contains(scheme)
+    else { return completion(false) }
     let web = url.scheme == "http" || url.scheme == "https"
     if inApp && web, let top = topViewController() {
       top.present(SFSafariViewController(url: url), animated: true)

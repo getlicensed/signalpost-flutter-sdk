@@ -129,6 +129,9 @@ class FakeSurface implements InAppSurface {
 
   void tapImage() => _onClick!(imageClickId, current!.image!.action!);
 
+  /// A click with an action the message does not hold, as a buggy or tampered surface might send.
+  void click(String id, InAppAction action) => _onClick!(id, action);
+
   void dismiss() => _onDismiss!();
 }
 

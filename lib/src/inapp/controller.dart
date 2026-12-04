@@ -327,16 +327,12 @@ class InAppController {
       case CloseAction():
         break;
       case UrlAction(:final url, :final external):
-        if (!await openUrl(url.toString(), inApp: !external)) {
-          log.warn('Could not open $url');
-        }
+        await _open(url.toString(), inApp: !external);
       case DeepLinkAction(:final url):
         // Like a push tap: the app's click listener routes the link. With no listener, the system
         // gets it, which opens this app (or another) when it owns the scheme.
         if (clickListeners.isEmpty && Uri.tryParse(url)?.hasScheme == true) {
-          if (!await openUrl(url, inApp: false)) {
-            log.warn('Could not open $url');
-          }
+          await _open(url, inApp: false);
         }
       case TagsAction(:final tags):
         await setTags(tags);
@@ -345,6 +341,15 @@ class InAppController {
       case EventAction(:final event):
         await fireEvent(event);
     }
+  }
+
+  /// Every link the controller opens passes here, so a denied scheme never reaches the system.
+  Future<void> _open(String url, {required bool inApp}) async {
+    if (isDeniedLink(url)) {
+      log.error('Refused to open $url: its scheme is not allowed');
+      return;
+    }
+    if (!await openUrl(url, inApp: inApp)) log.warn('Could not open $url');
   }
 
   /// [dismissed] is true when the user closed the message without a click (close button, scrim,

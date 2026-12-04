@@ -239,6 +239,68 @@ void main() {
       expect(skipped.single, contains('odd'));
     });
 
+    test(
+      'skips a deep link with a scheme that runs code or reads local data',
+      () {
+        Map<String, Object?> withLink(String url) => {
+          ...contractExample,
+          'content': {
+            'title': 't',
+            'buttons': [
+              {
+                'id': 'go',
+                'text': 'Go',
+                'action': {'type': 'deep_link', 'url': url},
+              },
+            ],
+          },
+        };
+        for (final url in [
+          'javascript:alert(1)',
+          'JavaScript:alert(1)',
+          ' javascript:alert(1)',
+          'data:text/html,<b>x</b>',
+          'file:///etc/hosts',
+          'content://contacts/people',
+          'intent://scan/#Intent;scheme=zxing;end',
+          'vbscript:msgbox',
+          'blob:https://example.com/1',
+          'about:blank',
+          'chrome://settings',
+        ]) {
+          final skipped = <String>[];
+          expect(
+            InAppMessage.parseAll([withLink(url)], onSkip: skipped.add),
+            isEmpty,
+            reason: url,
+          );
+          expect(skipped.single, contains('scheme not allowed'), reason: url);
+        }
+        for (final url in [
+          'hrms://leave/88',
+          '/leave/88',
+          'https://example.com',
+        ]) {
+          expect(
+            InAppMessage.parseAll([withLink(url)]),
+            hasLength(1),
+            reason: url,
+          );
+        }
+      },
+    );
+
+    test('skips an image that is not https, as the server requires', () {
+      final http = {
+        ...contractExample,
+        'content': {
+          'title': 't',
+          'image': {'url': 'http://cdn.example.com/a.png'},
+        },
+      };
+      expect(InAppMessage.parseAll([http]), isEmpty);
+    });
+
     test('dark mode swaps only the default colours', () {
       expect(
         InAppStyle.standard.forBrightness(dark: true).backgroundColor,

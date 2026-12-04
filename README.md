@@ -208,7 +208,7 @@ Every button action also closes the message and records a click:
 | --- | --- |
 | Close | Closes the message. |
 | Open a URL | Opens the page in an in-app browser view (Android Custom Tab, iOS Safari view) or in the browser, as the message says. |
-| Open a deep link | Gives the link to your click listener. With no click listener, hands it to the system, which opens the app that owns its scheme. |
+| Open a deep link | Gives the link to your click listener. With no click listener, hands it to the system, which opens the app that owns its scheme. The SDK never opens a `javascript`, `data`, `file`, `content`, `intent`, `vbscript`, `blob`, `about` or `chrome` link, and skips a message that carries one. |
 | Set tags | Sets or removes tags, like `User.addTags` and `removeTags`. |
 | Ask for push permission | Runs `Notifications.requestPermission(fallbackToSettings: true)`. |
 | Fire a custom event | Sends it like `Session.addOutcome`, which can trigger another message once this one closes. |

@@ -26,7 +26,7 @@ sealed class InAppAction {
         final other => throw FormatException('open_in "$other"'),
       },
     ),
-    'deep_link' => DeepLinkAction(_string(j['url'])),
+    'deep_link' => DeepLinkAction(_link(j['url'])),
     'tags' => TagsAction({
       for (final MapEntry(:key, :value) in (j['tags'] as Map).entries)
         key as String: value as String?,
@@ -302,7 +302,7 @@ class InAppMessage {
       image: image == null
           ? null
           : InAppImage(
-              _uri(image['url']),
+              _httpsUri(image['url']),
               imageAction == null ? null : InAppAction.parse(imageAction),
             ),
       buttons: [
@@ -356,4 +356,37 @@ Uri _uri(Object? v) {
     throw FormatException('url must be http or https: $v');
   }
   return u;
+}
+
+Uri _httpsUri(Object? v) {
+  final u = Uri.parse(_string(v));
+  if (u.scheme != 'https') throw FormatException('url must be https: $v');
+  return u;
+}
+
+String _link(Object? v) {
+  final s = _string(v);
+  if (isDeniedLink(s)) throw FormatException('link scheme not allowed: $v');
+  return s;
+}
+
+/// Schemes that run code, read local data or reach browser internals when opened. The server
+/// refuses the same list (`domain.DeniedLinkSchemes`); the SDK checks again in case it talks to an
+/// older server.
+const deniedLinkSchemes = {
+  'javascript',
+  'data',
+  'file',
+  'content',
+  'intent',
+  'vbscript',
+  'blob',
+  'about',
+  'chrome',
+};
+
+/// True for a link this SDK must not open: unparseable, or with a scheme in [deniedLinkSchemes].
+bool isDeniedLink(String url) {
+  final u = Uri.tryParse(url);
+  return u == null || deniedLinkSchemes.contains(u.scheme);
 }

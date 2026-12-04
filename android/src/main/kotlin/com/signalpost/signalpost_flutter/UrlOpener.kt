@@ -16,8 +16,13 @@ internal object UrlOpener {
      */
     private const val EXTRA_SESSION = "android.support.customtabs.extra.SESSION"
 
+    /** Schemes that run code or read local data; the server and the Dart side refuse the same list. */
+    private val DENIED_SCHEMES = setOf("javascript", "data", "file", "content", "intent", "vbscript", "blob", "about", "chrome")
+
     fun open(context: Context, activity: Activity?, url: String, inApp: Boolean): Boolean {
         val uri = Uri.parse(url)
+        val scheme = uri.scheme?.lowercase()
+        if (scheme != null && scheme in DENIED_SCHEMES) return false
         val intent = Intent(Intent.ACTION_VIEW, uri)
         if (inApp && (uri.scheme == "http" || uri.scheme == "https")) {
             intent.putExtras(Bundle().apply { putBinder(EXTRA_SESSION, null) })

@@ -6,6 +6,7 @@ import 'package:signalpost_flutter/src/core/operations.dart';
 import 'package:signalpost_flutter/src/core/storage.dart';
 import 'package:signalpost_flutter/src/inapp/controller.dart';
 import 'package:signalpost_flutter/src/inapp/events.dart';
+import 'package:signalpost_flutter/src/inapp/model.dart';
 
 import 'inapp_support.dart';
 
@@ -391,6 +392,16 @@ void main() {
         expect(claimed.calls, isEmpty);
       },
     );
+
+    test('a denied link never reaches openUrl, even past the parser', () async {
+      final r = await showing([
+        button('go', {'type': 'deep_link', 'url': 'hrms://leave/88'}),
+      ]);
+      r.surface.click('go', const DeepLinkAction('JavaScript:alert(1)'));
+      await idle();
+      expect(r.calls, isEmpty);
+      expect(r.surface.current, isNull);
+    });
 
     test(
       'tags, push permission and custom event actions call the SDK',
