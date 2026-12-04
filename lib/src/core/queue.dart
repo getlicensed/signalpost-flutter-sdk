@@ -29,7 +29,7 @@ class StepRetry extends StepResult {
   final Duration? after;
 }
 
-/// Cannot run yet (no push token, no device id). Keep it and wait for [OperationQueue.kick].
+/// Cannot run yet (not initialized, no device id). Keep it and wait for [OperationQueue.kick].
 class StepBlocked extends StepResult {
   const StepBlocked(this.reason);
   final String reason;

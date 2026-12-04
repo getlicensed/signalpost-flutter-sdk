@@ -300,33 +300,38 @@ void main() {
   );
 
   test(
-    'an open clicked before registration waits for the device and keeps order',
+    'a device without a push token registers at once and sends its token later on the same id',
     () {
       fakeAsync((async) {
         final h = Harness();
         h.platform.info = const DeviceInfo(
           platform: 'ios',
           provider: 'apns',
-          permission: PermissionStatus.granted,
+          permission: PermissionStatus.notDetermined,
         );
         h.init();
-        async.flushMicrotasks();
-        h.platform.emit(click());
-        async.elapse(const Duration(minutes: 5));
-        expect(
-          h.server.requests,
-          isEmpty,
-          reason: 'no token yet, so no device and no open',
-        );
-        h.platform.emit(
-          const TokenEvent(
-            'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
-          ),
-        );
         settle(async);
         expect(h.server.paths.first, 'PUT /v1/devices');
-        expect(h.server.paths, contains('POST /v1/events/opened'));
-        expect(h.server.requests.first.body!['provider'], 'apns');
+        final register = h.server.requests.first.body!;
+        expect(register['provider'], 'apns');
+        expect(register.containsKey('token'), isFalse);
+        expect(h.engine.subscription.id, 'dev-1');
+        expect(h.engine.subscription.optedIn, isFalse);
+        expect(
+          h.server.inAppFetches,
+          isNotEmpty,
+          reason: 'in-app messages are fetched without a token',
+        );
+        h.platform.emit(click());
+        settle(async);
+        expect(h.server.paths.last, 'POST /v1/events/opened');
+        const token =
+            'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
+        h.platform.emit(const TokenEvent(token));
+        settle(async);
+        expect(h.server.paths.last, 'PATCH /v1/devices/dev-1');
+        expect(h.server.requests.last.body!['token'], token);
+        expect(h.server.deviceCounter, 1);
       });
     },
   );
@@ -507,8 +512,11 @@ void main() {
       h.engine.userObservers.add(users.add);
       h.init();
       settle(async);
-      expect(subs, isEmpty);
+      expect(subs.single.previous.id, isNull);
+      expect(subs.single.current.id, 'dev-1', reason: 'registered tokenless');
+      expect(subs.single.current.token, isNull);
 
+      subs.clear();
       h.platform.emit(
         const TokenEvent('fcm-token-0123456789-0123456789-0123456789'),
       );

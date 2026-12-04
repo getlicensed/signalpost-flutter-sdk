@@ -571,8 +571,10 @@ class SignalpostEngine {
     return (id, null);
   }
 
+  /// Registers without a token when there is none yet (iOS before permission), so in-app messages
+  /// work from the first launch; the token goes up later on the same device id. The server keeps
+  /// such a device inactive, so it gets no push until then.
   Future<StepResult> _syncDevice(SignalpostApi api) async {
-    if (state.token == null) return const StepBlocked('no push token yet');
     final body = state.body(sdkVersion);
     final id = state.deviceId;
     if (id != null && _sameJson(state.synced, body)) return const StepDone();

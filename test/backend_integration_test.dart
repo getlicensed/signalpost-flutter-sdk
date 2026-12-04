@@ -179,7 +179,7 @@ void main() {
           },
           'title': 'Integration',
           'body': 'Hello',
-          'data': {'signalpost_url': 'hrms://it'},
+          'url': 'hrms://it',
         },
         {'Idempotency-Key': 'sdk-it-$appId'},
       );
@@ -219,6 +219,100 @@ void main() {
       await sdk.dispose();
       stdout.writeln('integration: app $appId, device $id, notification $nid');
       stdout.writeln(logs.where((l) => l.contains('Dropped')).join('\n'));
+    },
+    skip: skip,
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test(
+    'a device without a push token gets in-app messages, then its token on the same id',
+    () async {
+      final appId = 'sdk-it-${Random().nextInt(1 << 30).toRadixString(36)}';
+      await call('POST', '/v1/apps', adminKey!, {
+        'id': appId,
+        'name': 'SDK integration, tokenless',
+      });
+      final keys = {
+        for (final kind in ['client', 'server'])
+          kind:
+              (await call('POST', '/v1/apps/$appId/keys', adminKey!, {
+                    'kind': kind,
+                    'name': 'sdk-it',
+                  }))['secret']
+                  as String,
+      };
+      final ask = await call(
+        'POST',
+        '/v1/apps/$appId/inapp/messages',
+        adminKey!,
+        {
+          'name': 'Ask for push',
+          'status': 'active',
+          'layout': 'modal',
+          'content': {
+            'title': 'Never miss a payslip',
+            'buttons': [
+              {
+                'id': 'allow',
+                'text': 'Turn on notifications',
+                'action': {'type': 'push_permission'},
+              },
+            ],
+          },
+          'triggers': [
+            {'kind': 'app_open'},
+          ],
+          'frequency': {'type': 'once'},
+        },
+      );
+      final p = FakePlatform(
+        info: const DeviceInfo(
+          platform: 'ios',
+          provider: 'apns',
+          permission: PermissionStatus.notDetermined,
+        ),
+      );
+      final logs = <String>[];
+      final sdk = SignalpostEngine(
+        platform: p,
+        store: MemoryStore(),
+        log: Log(
+          level: LogLevel.verbose,
+          sink: (l, m) => logs.add('${l.name} $m'),
+        ),
+        apiFactory: (url, key) => SignalpostApi(baseUrl: url, clientKey: key),
+      );
+      await sdk.initialize(
+        appId: appId,
+        clientKey: keys['client']!,
+        apiUrl: baseUrl!,
+      );
+      await until('tokenless registration', () => sdk.subscription.id != null);
+      final id = sdk.subscription.id!;
+      Future<Map<String, Object?>> device() =>
+          call('GET', '/v1/devices/$id', keys['server']!);
+      var row = await device();
+      expect(
+        [row['active'], row['subscribed'], row.containsKey('token_suffix')],
+        [false, false, false],
+      );
+      await until(
+        'in-app fetch',
+        () => sdk.inApp.messages.any((m) => m.id == ask['id']),
+      );
+
+      const token =
+          'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
+      p.emit(const TokenEvent(token));
+      await until(
+        'token attached',
+        () async => (await device())['active'] == true,
+      );
+      row = await device();
+      expect(row['token_suffix'], token.substring(token.length - 8));
+      expect(sdk.subscription.id, id);
+      expect(logs.where((l) => l.startsWith('error')), isEmpty);
+      await sdk.dispose();
     },
     skip: skip,
     timeout: const Timeout(Duration(minutes: 2)),
