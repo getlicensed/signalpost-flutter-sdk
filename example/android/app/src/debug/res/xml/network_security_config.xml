@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only. The Mac's address on the Wi-Fi changes, so cleartext is allowed to any host
+     here; an app of your own should name its development host in a domain-config instead. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

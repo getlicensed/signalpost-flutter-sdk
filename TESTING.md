@@ -52,6 +52,15 @@ Never use a **Server** key (`sk_`) in the tester app. A server key can send push
 
 If the device id stays "not registered yet", see "Troubleshooting" in README.md.
 
+**(developer)** To skip typing on the phone, build the connection in. Values saved on **Settings** still win:
+
+```sh
+flutter run --dart-define=SIGNALPOST_API_URL=https://push-sdk.example.com \
+  --dart-define=SIGNALPOST_APP_ID=hrms --dart-define=SIGNALPOST_CLIENT_KEY=pk_live_...
+```
+
+To test against a Mac on the same Wi-Fi (`make run-live`), use `http://<mac-lan-ip>:8081` as the API URL. Debug builds allow plain HTTP on Android (`android/app/src/debug/res/xml/network_security_config.xml`); release builds do not. See "Test on your own phone before AWS" in [docs/integration-guide.md](../../docs/integration-guide.md).
+
 ## 5. Check user and tags
 
 1. On **Actions**, enter an external id such as `tester_01` and select **Log in**.

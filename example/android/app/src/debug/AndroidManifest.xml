@@ -4,4 +4,7 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Debug builds only: plain HTTP to a Mac on the Wi-Fi (make run-live). Release builds keep
+         Android's default, HTTPS only. -->
+    <application android:networkSecurityConfig="@xml/network_security_config"/>
 </manifest>

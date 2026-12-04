@@ -84,12 +84,22 @@ class TesterConfig {
   bool get complete =>
       apiUrl.isNotEmpty && appId.isNotEmpty && clientKey.startsWith('pk_');
 
+  /// Build-time defaults, so a developer can install a connected build without typing on the phone:
+  /// `flutter run --dart-define=SIGNALPOST_API_URL=http://192.168.1.20:8081
+  /// --dart-define=SIGNALPOST_APP_ID=hrms --dart-define=SIGNALPOST_CLIENT_KEY=pk_...`.
+  /// Values saved on the Settings tab win over them.
+  static const _defaultApiUrl = String.fromEnvironment('SIGNALPOST_API_URL');
+  static const _defaultAppId = String.fromEnvironment('SIGNALPOST_APP_ID');
+  static const _defaultClientKey = String.fromEnvironment(
+    'SIGNALPOST_CLIENT_KEY',
+  );
+
   static Future<TesterConfig> load() async {
     final p = SharedPreferencesAsync();
     return TesterConfig(
-      apiUrl: await p.getString('tester.api_url') ?? '',
-      appId: await p.getString('tester.app_id') ?? '',
-      clientKey: await p.getString('tester.client_key') ?? '',
+      apiUrl: await p.getString('tester.api_url') ?? _defaultApiUrl,
+      appId: await p.getString('tester.app_id') ?? _defaultAppId,
+      clientKey: await p.getString('tester.client_key') ?? _defaultClientKey,
       requireConsent: await p.getBool('tester.require_consent') ?? false,
     );
   }
