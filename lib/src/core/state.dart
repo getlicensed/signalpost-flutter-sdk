@@ -79,11 +79,13 @@ class DeviceState {
     if (!legacyClaimed) 'legacy_id': ?legacyId,
   };
 
-  /// Takes the external id and tags of an imported device the server joined this install to, so the
-  /// next sync does not clear what the import brought. Local values win.
+  /// Takes the external id, tags and opt-out of an imported device the server joined this install to,
+  /// so the next sync does not undo what the import brought. Local external id and tags win; an opt-out
+  /// the user made in the app before the update stays until the app opts in again.
   void adoptImported(Map<String, Object?> device) {
     if (device['legacy_id'] == null) return;
     externalId ??= device['external_user_id'] as String?;
+    if (device['push_enabled'] == false) optedOut = true;
     final remote = device['tags'];
     if (remote is Map) {
       for (final e in remote.entries) {

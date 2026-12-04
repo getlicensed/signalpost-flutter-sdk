@@ -103,4 +103,21 @@ void main() {
       expect(patch.body!['external_user_id'], 'emp_99');
     });
   });
+
+  test('an opt-out the import brought stays opted out after the next update', () {
+    fakeAsync((async) {
+      final h = Harness()..platform.info = withLegacy('os-sub-1');
+      h.server.override = (r) => r.method == 'PUT'
+          ? http.Response(jsonEncode({'id': 'imported-1', 'legacy_id': 'os-sub-1', 'push_enabled': false, 'tags': {}}), 200)
+          : null;
+      h.init();
+      settle(async);
+      expect(h.engine.subscription.optedIn, isFalse);
+      h.server.override = null;
+      h.engine.addTags({'seen': 'yes'});
+      settle(async);
+      final patch = h.server.requests.lastWhere((r) => r.method == 'PATCH');
+      expect(patch.body!['push_enabled'], isFalse);
+    });
+  });
 }
