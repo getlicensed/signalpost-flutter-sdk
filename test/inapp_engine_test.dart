@@ -72,24 +72,32 @@ void main() {
     });
   });
 
-  test('when the server cannot be reached the cached list still shows', () {
-    fakeAsync((async) {
-      final first = harness();
-      surfaceOf(first);
-      first.init();
-      settle(async);
+  for (final (what, fail) in <(String, http.Response Function())>[
+    ('a network error', () => throw http.ClientException('offline')),
+    ('a 503', () => http.Response('down', 503)),
+    ('a 404 from a server without the route', () => http.Response('', 404)),
+  ]) {
+    test('after $what the cached list is kept and still shows', () {
+      fakeAsync((async) {
+        final first = harness();
+        surfaceOf(first);
+        first.init();
+        settle(async);
 
-      final offline = harness(
-        store: first.store,
-        override: (r) => r.method == 'GET' ? http.Response('down', 503) : null,
-      );
-      final surface = surfaceOf(offline);
-      offline.init();
-      settle(async);
-      expect(offline.server.inAppFetches, hasLength(1));
-      expect(surface.shown, ['rep']);
+        for (var restart = 0; restart < 2; restart++) {
+          final failing = harness(
+            store: first.store,
+            override: (r) => r.method == 'GET' ? fail() : null,
+          );
+          final surface = surfaceOf(failing);
+          failing.init();
+          settle(async);
+          expect(failing.server.inAppFetches, hasLength(1));
+          expect(surface.shown, ['rep'], reason: 'restart $restart');
+        }
+      });
     });
-  });
+  }
 
   test('a changed list replaces the cache and its ETag', () {
     fakeAsync((async) {
