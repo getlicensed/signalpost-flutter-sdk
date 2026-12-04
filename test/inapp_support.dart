@@ -42,7 +42,12 @@ const Map<String, Object?> contractExample = {
     'close_button': true,
   },
   'triggers': [
-    {'kind': 'app_open'},
+    {
+      'kind': 'trigger',
+      'key': 'country',
+      'operator': 'not_equals',
+      'value': 'FR',
+    },
     {'kind': 'session_time', 'seconds': 30},
     {'kind': 'trigger', 'key': 'level', 'operator': 'greater_than', 'value': 5},
     {'kind': 'trigger', 'key': 'plan', 'operator': 'equals', 'value': 'pro'},
