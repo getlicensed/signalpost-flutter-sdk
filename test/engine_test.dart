@@ -41,7 +41,6 @@ void main() {
         'provider': 'fcm',
         'platform': 'android',
         'token': 'fcm-token-0123456789-0123456789-0123456789',
-        'external_user_id': null,
         'tags': <String, Object?>{},
         'locale': 'en-GB',
         'language': 'en-GB',

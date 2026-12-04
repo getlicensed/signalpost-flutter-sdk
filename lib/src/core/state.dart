@@ -22,6 +22,7 @@ class DeviceState {
     this.country,
     this.legacyId,
     this.legacyClaimed = false,
+    this.logoutPending = false,
     this.synced,
   }) : tags = tags ?? {};
 
@@ -49,6 +50,11 @@ class DeviceState {
   /// Whether a registration carrying [legacyId] (or made without one) has been accepted, so the id is
   /// never sent again.
   bool legacyClaimed;
+
+  /// The app logged out and the server has not yet been told. Only then does a sync send
+  /// `external_user_id: null`; otherwise a missing external id is left out, so the server keeps the one
+  /// it has (an imported device's, for one).
+  bool logoutPending;
 
   /// The body the server last accepted for [deviceId]; a sync with an equal body is skipped.
   Map<String, Object?>? synced;
@@ -79,17 +85,18 @@ class DeviceState {
     if (!legacyClaimed) 'legacy_id': ?legacyId,
   };
 
-  /// Takes the external id, tags and opt-out of an imported device the server joined this install to,
-  /// so the next sync does not undo what the import brought. Local external id and tags win; an opt-out
-  /// the user made in the app before the update stays until the app opts in again.
+  /// Takes the external id, tags and opt-out of an imported device the server joined this install to
+  /// (the answer carried `joined_import: true`), so the next sync does not undo what the import brought.
+  /// Local external id and tags win; an imported opt-out is kept until the app opts in again.
   void adoptImported(Map<String, Object?> device) {
-    if (device['legacy_id'] == null) return;
-    externalId ??= device['external_user_id'] as String?;
+    if (!logoutPending) externalId ??= device['external_user_id'] as String?;
     if (device['push_enabled'] == false) optedOut = true;
     final remote = device['tags'];
     if (remote is Map) {
       for (final e in remote.entries) {
-        if (e.value is String) tags.putIfAbsent(e.key as String, () => e.value as String);
+        if (e.value is String) {
+          tags.putIfAbsent(e.key as String, () => e.value as String);
+        }
       }
     }
   }
@@ -99,7 +106,7 @@ class DeviceState {
   /// servers ignore unknown fields.
   Map<String, Object?> body(String sdkVersion) => {
     'token': ?token,
-    'external_user_id': externalId,
+    if (externalId != null || logoutPending) 'external_user_id': externalId,
     'tags': Map.of(tags),
     'locale': ?language,
     'language': ?language,
@@ -131,6 +138,7 @@ class DeviceState {
     'country': country,
     'legacy_id': legacyId,
     'legacy_claimed': legacyClaimed,
+    'logout_pending': logoutPending,
     'synced': synced,
   });
 
@@ -154,6 +162,7 @@ class DeviceState {
       country: j['country'] as String?,
       legacyId: j['legacy_id'] as String?,
       legacyClaimed: j['legacy_claimed'] as bool? ?? false,
+      logoutPending: j['logout_pending'] as bool? ?? false,
       synced: (j['synced'] as Map?)?.cast<String, Object?>(),
     );
   }

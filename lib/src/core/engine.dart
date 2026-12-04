@@ -258,6 +258,7 @@ class SignalpostEngine {
     }
     if (state.externalId == externalId) return;
     state.externalId = externalId;
+    state.logoutPending = false;
     await _deviceChanged();
     _notifyUser();
   });
@@ -265,6 +266,7 @@ class SignalpostEngine {
   Future<void> logout() => _whenReady('logout', () async {
     if (state.externalId == null) return;
     state.externalId = null;
+    state.logoutPending = true;
     await _deviceChanged();
     _notifyUser();
   });
@@ -591,9 +593,14 @@ class SignalpostEngine {
     if (r is! ApiOk) return _failure(r);
     final newId = r.body['id'] as String?;
     if (newId != null) state.deviceId = newId;
-    if (registered) {
-      state.adoptImported(r.body);
-      state.legacyClaimed = true;
+    if (registered) state.legacyClaimed = true;
+    // The server joined this install to an imported device, on registration or when a PATCH brought
+    // the token of one.
+    if (r.body['joined_import'] == true) state.adoptImported(r.body);
+    if (body.containsKey('external_user_id') &&
+        body['external_user_id'] == null &&
+        state.externalId == null) {
+      state.logoutPending = false;
     }
     state.synced = state.body(sdkVersion);
     await _saveState();
