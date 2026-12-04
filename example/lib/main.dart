@@ -53,6 +53,19 @@ void _listen(EventLog log) {
   Signalpost.User.addObserver(
     (s) => log.note('User: external id ${s.current.externalId ?? 'none'}'),
   );
+  Signalpost.InAppMessages.addClickListener(
+    (e) => log.note(
+      'In-app click: ${e.message.name}, ${e.clickId}, url: ${e.url ?? 'none'}',
+    ),
+  );
+  Signalpost.InAppMessages.addLifecycleListener(
+    InAppLifecycleListener(
+      onWillDisplay: (m) => log.note('In-app will display: ${m.name}'),
+      onDidDisplay: (m) => log.note('In-app displayed: ${m.name}'),
+      onWillDismiss: (m) => log.note('In-app will dismiss: ${m.name}'),
+      onDidDismiss: (m) => log.note('In-app dismissed: ${m.name}'),
+    ),
+  );
 }
 
 class TesterConfig {
@@ -176,6 +189,7 @@ class _HomePageState extends State<HomePage> {
     final pages = [
       StatusPage(config: widget.config),
       ActionsPage(log: widget.log),
+      const InAppPage(),
       LogPage(log: widget.log),
       SettingsPage(config: widget.config),
     ];
@@ -191,6 +205,7 @@ class _HomePageState extends State<HomePage> {
             label: 'Device',
           ),
           NavigationDestination(icon: Icon(Icons.tune), label: 'Actions'),
+          NavigationDestination(icon: Icon(Icons.web_asset), label: 'In-app'),
           NavigationDestination(icon: Icon(Icons.receipt_long), label: 'Log'),
           NavigationDestination(icon: Icon(Icons.settings), label: 'Settings'),
         ],
@@ -562,6 +577,149 @@ class _ActionsPageState extends State<ActionsPage> {
         ),
       ],
     );
+  }
+}
+
+/// Drives in-app messages: triggers, custom events and pausing.
+class InAppPage extends StatefulWidget {
+  const InAppPage({super.key});
+
+  @override
+  State<InAppPage> createState() => _InAppPageState();
+}
+
+class _InAppPageState extends State<InAppPage> {
+  final _key = TextEditingController();
+  final _value = TextEditingController();
+  final _event = TextEditingController(text: 'checkout_done');
+
+  Map<String, Object> get _triggers => Signalpost.InAppMessages.triggers;
+
+  void _change(String done, void Function() action) {
+    action();
+    setState(() {});
+    _toast(context, done);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        Section(
+          title: 'Triggers',
+          children: [
+            const Text(
+              'Messages with a custom trigger compare its key with the value set here. '
+              'A value that reads as a number is sent as a number.',
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _key,
+                    decoration: const InputDecoration(labelText: 'Key'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _value,
+                    decoration: const InputDecoration(labelText: 'Value'),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Set trigger',
+                  icon: const Icon(Icons.add),
+                  onPressed: () {
+                    final key = _key.text.trim();
+                    if (key.isEmpty) return;
+                    final text = _value.text.trim();
+                    _change(
+                      'Trigger set',
+                      () => Signalpost.InAppMessages.addTrigger(
+                        key,
+                        num.tryParse(text) ?? text,
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+            for (final e in _triggers.entries)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: Text(e.key),
+                subtitle: Text('${e.value} (${e.value.runtimeType})'),
+                trailing: IconButton(
+                  tooltip: 'Remove trigger',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () => _change(
+                    'Trigger removed',
+                    () => Signalpost.InAppMessages.removeTrigger(e.key),
+                  ),
+                ),
+              ),
+            if (_triggers.isNotEmpty)
+              TextButton(
+                onPressed: () => _change(
+                  'Triggers cleared',
+                  Signalpost.InAppMessages.clearTriggers,
+                ),
+                child: const Text('Clear all triggers'),
+              ),
+          ],
+        ),
+        Section(
+          title: 'Custom events',
+          children: [
+            const Text(
+              'Fires a custom event. Messages with a matching event trigger show now.',
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _event,
+              decoration: const InputDecoration(
+                labelText: 'Event name (a-z, 0-9, _ . -)',
+              ),
+            ),
+            const SizedBox(height: 8),
+            FilledButton(
+              onPressed: () {
+                Signalpost.Session.addOutcome(_event.text.trim());
+                _toast(context, 'Event fired');
+              },
+              child: const Text('Fire event'),
+            ),
+          ],
+        ),
+        Section(
+          title: 'Display',
+          children: [
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Pause in-app messages'),
+              subtitle: const Text(
+                'No new message shows while paused. Turning it off checks again.',
+              ),
+              value: Signalpost.InAppMessages.paused,
+              onChanged: (v) =>
+                  setState(() => Signalpost.InAppMessages.paused = v),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  @override
+  void dispose() {
+    _key.dispose();
+    _value.dispose();
+    _event.dispose();
+    super.dispose();
   }
 }
 
