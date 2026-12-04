@@ -169,7 +169,12 @@ void main() {
     final c = ctx(triggers: {'level': 1});
 
     test('the highest priority wins, then the newest, then the larger id', () {
-      final low = message(id: 'a', priority: 1, triggers: always);
+      final low = message(
+        id: 'z',
+        priority: 1,
+        createdAt: '2026-12-03T00:00:00Z',
+        triggers: always,
+      );
       final highOld = message(
         id: 'b',
         priority: 5,

@@ -1,24 +1,34 @@
 #!/usr/bin/env bash
 # Breaks the SDK one way at a time and checks that the named test fails, then restores the file.
 # Run from sdk/flutter with a clean working tree: tool/mutants.sh
+# Where flutter test cannot run, set PURETEST to the path of sdk-puretest.sh to run the pure-Dart
+# tests on the Dart VM instead, and GROUP=inapp to run only the in-app mutants. SHOW=1 prints the
+# failing assertion of each caught mutant.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 if ! git diff --quiet -- lib; then echo "lib/ has uncommitted changes; commit or stash first" >&2; exit 2; fi
 
 survived=0
+run_test() { # test file, test name
+  if [ -n "${PURETEST:-}" ]; then bash "$PURETEST" "$PWD" "$1" --plain-name "$2"
+  else flutter test "$1" --plain-name "$2"; fi
+}
 mutant() { # file, original, replacement, test file, test name
   local file=$1 from=$2 to=$3 tfile=$4 name=$5
   if ! FROM="$from" TO="$to" perl -0pi -e '$c = s/\Q$ENV{FROM}\E/$ENV{TO}/; END { exit($c ? 0 : 1) }' "$file"; then
     echo "NOT APPLIED  $name ($file)"; survived=1; git checkout -q -- "$file"; return
   fi
-  if flutter test "$tfile" --plain-name "$name" >/dev/null 2>&1; then
+  local out
+  if out=$(run_test "$tfile" "$name" 2>&1); then
     echo "SURVIVED     $name"; survived=1
   else
     echo "caught       $name"
+    if [ -n "${SHOW:-}" ]; then grep -E '^ +(Expected|Actual|Which):' <<<"$out" | head -6 | sed 's/^/               /'; fi
   fi
   git checkout -q -- "$file"
 }
 
+if [ "${GROUP:-all}" = all ]; then
 Q=lib/src/core/queue.dart E=lib/src/core/engine.dart P=lib/src/notifications/payload.dart
 T=lib/src/core/tracking.dart A=lib/src/api/api.dart
 mutant $Q 'final op = _inFlight = _pending.first;' 'final op = _inFlight = _pending.last;' test/queue_test.dart 'runs operations in the order they were enqueued'
@@ -53,4 +63,30 @@ mutant $A "on Exception catch (e) {
 mutant lib/src/core/log.dart 'if (enabled(LogLevel.debug)) return t;' 'return t;' test/engine_test.dart 'the push token is not logged at info level'
 mutant lib/src/platform/method_channel_platform.dart "{'group': group}" "{'groupKey': group}" test/method_channel_platform_test.dart 'sends each method with the documented name and arguments'
 mutant lib/src/platform/method_channel_platform.dart "'click' => ClickEvent(payload(), e['actionId'] as String?)," "'click' => ClickEvent(payload(), null)," test/method_channel_platform_test.dart 'decodes every event type from the event channel and skips unknown ones'
+fi
+
+E=lib/src/core/engine.dart R=lib/src/inapp/rules.dart C=lib/src/inapp/controller.dart O=lib/src/core/operations.dart
+RT=test/inapp_rules_test.dart CT=test/inapp_controller_test.dart ET=test/inapp_engine_test.dart
+mutant $R "final String s => num.tryParse(s.trim())," "final String s => null," $RT 'greater_than and less_than need a numeric device value'
+mutant $R "if (message is num && d != null) return d == message;" "" $RT 'equals compares numbers numerically, else as strings'
+mutant $R "return device == null || !_equal(device, message);" "return device != null && !_equal(device, message);" $RT 'not_equals is the opposite of equals and holds for an absent key'
+mutant $R "AppOpenTrigger() => ctx.appOpen," "AppOpenTrigger() => true," $CT 'app_open holds only at session start, not on a later trigger change'
+mutant $R "m.triggers.every(" "m.triggers.any(" $RT 'a message needs every one of its triggers to hold'
+mutant $R "return now.difference(seen.lastShownAt) >= m.frequency.minInterval;" "return true;" $CT 'a repeat message waits min_interval and stops after max_shows'
+mutant $R "if (seen.shows >= m.frequency.maxShows) return false;" "" $CT 'a repeat message waits min_interval and stops after max_shows'
+mutant $C "await store.write(ShowLedger.storageKey, ledger.encode());" "" $CT 'a once message does not show again in a later session, even after a restart'
+mutant $R "if (a.priority != b.priority) return a.priority > b.priority;" "" $RT 'the highest priority wins, then the newest, then the larger id'
+mutant $R "return a.createdAt.isAfter(b.createdAt);" "return a.createdAt.isBefore(b.createdAt);" $RT 'the highest priority wins, then the newest, then the larger id'
+mutant $R "return a.id.compareTo(b.id) > 0;" "return a.id.compareTo(b.id) < 0;" $RT 'the highest priority wins, then the newest, then the larger id'
+mutant $O "'at': occurredAt.toIso8601String()," "'at': DateTime.now().toUtc().toIso8601String()," $ET 'an impression queued when the app is killed is sent after restart with the same occurred_at'
+mutant $E "            buttonId: buttonId,
+            occurredAt: occurredAt," "            buttonId: buttonId,
+            occurredAt: _clock()," $ET 'a retried impression keeps its occurred_at, so the server counts it once'
+mutant $C "      _deferredEvents.addAll(events);" "" $CT 'only one message shows at a time; one triggered meanwhile shows after dismissal'
+mutant $C "final r = await fetch(_etag);" "final r = await fetch(null);" $ET 'a restart sends the cached ETag, and a 304 shows from the cache'
+mutant $C "await store.write(cacheKey, jsonEncode({'etag': etag, 'data': data}));" "" $ET 'a changed list replaces the cache and its ETag'
+mutant $C "        log.info('In-app messages not fetched (\$reason); using the cache');" "        _messages = const [];" $ET 'after a 503 the cached list is kept and still shows'
+mutant $C "if (_paused || !_foreground" "if (!_foreground" $CT 'paused holds messages back; resuming shows one whose triggers hold'
+mutant $C "    _settled = true;
+    await enqueue(" "    await enqueue(" $CT 'a click records no dismiss, and a double tap runs one action'
 exit $survived

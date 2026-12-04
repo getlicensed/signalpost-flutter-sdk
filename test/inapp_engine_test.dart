@@ -158,6 +158,33 @@ void main() {
   );
 
   test(
+    'an impression queued when the app is killed is sent after restart with the same occurred_at',
+    () {
+      fakeAsync((async) {
+        final killed = harness(
+          override: (r) =>
+              r.path == '/v1/inapp/events' ? http.Response('busy', 503) : null,
+        );
+        surfaceOf(killed);
+        killed.init();
+        settle(async);
+        final shownAt = killed.now;
+        killed.engine.dispose();
+
+        final restarted = harness(store: killed.store)
+          ..server.inAppMessages = []
+          ..now = shownAt.add(const Duration(hours: 1));
+        restarted.init();
+        settle(async);
+        expect(
+          inAppPosts(restarted).single.body!['occurred_at'],
+          shownAt.toIso8601String(),
+        );
+      });
+    },
+  );
+
+  test(
     'an in-app event persisted by a killed app is sent with its original occurred_at',
     () {
       fakeAsync((async) {
