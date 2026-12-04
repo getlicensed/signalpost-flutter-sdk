@@ -116,7 +116,7 @@ Include the phone model and OS version, the device id from the **Device** tab, t
 
 ## Integration test (developer)
 
-`test/backend_integration_test.dart` drives the SDK's HTTP layer against a running server, without a phone. It registers a device with a token, and an iOS device without one that fetches in-app messages before its token arrives. Start a local stack on its own database and port (Postgres and LocalStack from `docker compose up`):
+`test/backend_integration_test.dart` drives the SDK's HTTP layer against a running server, without a phone. It registers a device with a token, and an iOS device without one that fetches in-app messages before its token arrives. `test/import_integration_test.dart` imports two subscribers through the API and checks that both kinds of join the server can make (a later token by `PATCH`, and a token match with no old subscription id) keep the imported external id and tags through later updates; run it the same way. Start a local stack on its own database and port (Postgres and LocalStack from `docker compose up`):
 
 ```sh
 docker exec signalpost-postgres-1 psql -U signalpost -d postgres -c "CREATE DATABASE signalpost_sdk"
@@ -129,7 +129,7 @@ go build -o /tmp/signalpost ./cmd/signalpost
 /tmp/signalpost api & /tmp/signalpost relay & /tmp/signalpost worker &
 
 cd sdk/flutter
-SIGNALPOST_IT_URL=http://127.0.0.1:8093 SIGNALPOST_IT_ADMIN_KEY=ak_live_... flutter test test/backend_integration_test.dart
+SIGNALPOST_IT_URL=http://127.0.0.1:8093 SIGNALPOST_IT_ADMIN_KEY=ak_live_... flutter test test/backend_integration_test.dart test/import_integration_test.dart
 ```
 
 The SQS queues named in `SIGNALPOST_QUEUE_*` must exist in LocalStack first, for example `docker exec signalpost-localstack-1 awslocal sqs create-queue --queue-name sdk-push-high` for each.
