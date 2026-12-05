@@ -18,7 +18,7 @@ class ApiNotFound extends ApiResult {
   const ApiNotFound();
 }
 
-/// Network failure, timeout, 408, 429 or 5xx. Worth retrying.
+/// Network failure, timeout, 408, 429, 5xx, or a redirect, which is not followed. Worth retrying.
 class ApiRetry extends ApiResult {
   const ApiRetry(this.reason, {this.retryAfter});
   final String reason;
@@ -202,7 +202,9 @@ class SignalpostApi {
     String? userToken, {
     Map<String, String> headers = const {},
   }) async {
+    // A redirect is not followed: the client key and the user token would go to wherever it points.
     final req = http.Request(method, Uri.parse('${_trimSlash(baseUrl)}$path'))
+      ..followRedirects = false
       ..headers.addAll(headers)
       ..headers['Authorization'] = 'Bearer $clientKey'
       ..headers['Accept'] = 'application/json';
@@ -243,6 +245,11 @@ class SignalpostApi {
       }
     }
     if (status == 401 || status == 403) return ApiUnauthorized(status);
+    if (status >= 300 && status < 400) {
+      return ApiRetry(
+        'http $status: redirects are not followed; set apiUrl to the final URL',
+      );
+    }
     if (status == 408 || status == 429 || status >= 500) {
       final secs = int.tryParse(retryAfter ?? '');
       return ApiRetry(

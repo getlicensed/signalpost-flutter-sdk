@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:signalpost_flutter/src/api/api.dart';
 import 'package:signalpost_flutter/src/platform/platform.dart';
 
@@ -27,6 +28,9 @@ class RequiredMode {
 
   final FakeServer server;
   final expired = <String>{};
+
+  /// The answer to [r] of a `required` server, for an override that wraps this one.
+  http.Response? refuseFor(Recorded r) => _judge(r);
 
   /// The external id the server's device row is bound to.
   String? bound;
@@ -102,6 +106,31 @@ void main() {
   });
 
   test(
+    'redirects are not followed, so the client key and user token stay with the API; a 3xx is retried',
+    () async {
+      final followed = <bool>[];
+      final api = SignalpostApi(
+        baseUrl: 'https://push.test',
+        clientKey: 'pk_test',
+        client: MockClient((req) async {
+          followed.add(req.followRedirects);
+          return http.Response(
+            '',
+            302,
+            headers: {'location': 'https://elsewhere.test/'},
+          );
+        }),
+      );
+      final r = await api.registerDevice({
+        'token': 't',
+      }, userToken: 'jwt.emp_1.1');
+      await api.inAppMessages(deviceId: 'dev-1', userToken: 'jwt.emp_1.1');
+      expect(followed, [false, false]);
+      expect(r, isA<ApiRetry>());
+    },
+  );
+
+  test(
     'the user token goes on every request while logged in with one, and never otherwise',
     () {
       fakeAsync((async) {
@@ -161,6 +190,12 @@ void main() {
       expect(mode.bound, 'emp_1');
       expect(tokenOf(customEvents(h).single), 'jwt.emp_1.1');
       expect(invalidated, isEmpty);
+      expect(h.server.paths, [
+        'PUT /v1/devices',
+        'POST /v1/devices/dev-1/sessions',
+        'POST /v1/events/custom',
+        'PATCH /v1/devices/dev-1',
+      ]);
     });
   });
 
@@ -204,7 +239,7 @@ void main() {
   );
 
   test(
-    'a token that expires mid-session is never sent again, even when the app passes it back',
+    'a refused token passed back is tried once more; refused again, it waits for a different one',
     () {
       fakeAsync((async) {
         final (h, mode, invalidated) = required();
@@ -218,27 +253,73 @@ void main() {
         h.engine.addOutcome('c');
         settle(async);
         h.engine.onForeground();
+        async.elapse(const Duration(minutes: 30));
+        expect(customEvents(h).length, 1);
+
+        h.engine.updateUserToken('jwt.emp_1.1');
+        settle(async);
+        expect(customEvents(h).length, 2);
+        expect(tokenOf(customEvents(h).last), 'jwt.emp_1.1');
         h.engine.updateUserToken('jwt.emp_1.1');
         h.engine.login('emp_1', userToken: 'jwt.emp_1.1');
         async.elapse(const Duration(minutes: 30));
 
-        expect(mode.refusals, ['user_token_expired']);
-        expect(invalidated, ['emp_1']);
-        expect(customEvents(h).length, 1);
+        expect(mode.refusals, ['user_token_expired', 'user_token_expired']);
+        expect(invalidated, ['emp_1', 'emp_1']);
+        expect(customEvents(h).length, 2);
 
         h.engine.updateUserToken('jwt.emp_1.2');
         settle(async);
         expect(customEvents(h).map((r) => r.body!['name']), [
           'a',
           'a',
+          'a',
           'b',
           'c',
         ]);
         expect(
-          customEvents(h).skip(1).map(tokenOf),
+          customEvents(h).skip(2).map(tokenOf),
           everyElement('jwt.emp_1.2'),
         );
-        expect(invalidated, ['emp_1']);
+        expect(invalidated, ['emp_1', 'emp_1']);
+
+        // A fixed server takes the passed-back token on its one more try.
+        mode.expired.add('jwt.emp_1.2');
+        h.engine.addOutcome('d');
+        settle(async);
+        mode.expired.remove('jwt.emp_1.2');
+        h.engine.updateUserToken('jwt.emp_1.2');
+        settle(async);
+        expect(customEvents(h).map((r) => r.body!['name']).skip(5), ['d', 'd']);
+        expect(h.engine.queue.pending, isEmpty);
+        expect(h.server.requests.length, lessThan(20));
+      });
+    },
+  );
+
+  test(
+    'a token that changes in every flight is resent at once three times, then after a backoff',
+    () {
+      fakeAsync((async) {
+        final (h, mode, _) = required();
+        h.init();
+        h.engine.login('emp_1', userToken: 'jwt.emp_1.0');
+        settle(async);
+        final before = customEvents(h).length;
+        var n = 0;
+        mode.server.override = (r) {
+          if (r.path != '/v1/events/custom') return null;
+          mode.expired.add(tokenOf(r)!);
+          // Set directly: updateUserToken would also kick the queue, which skips any backoff.
+          h.engine.state.userToken = 'jwt.emp_1.${++n}';
+          return mode.refuseFor(r);
+        };
+        h.engine.addOutcome('a');
+        // The first backoff is at least 1 s.
+        async.elapse(const Duration(milliseconds: 900));
+        expect(customEvents(h).length - before, 4);
+        async.elapse(const Duration(minutes: 5));
+        expect(customEvents(h).length - before, inInclusiveRange(5, 20));
       });
     },
   );

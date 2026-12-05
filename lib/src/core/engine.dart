@@ -311,18 +311,25 @@ class SignalpostEngine {
     }
   }
 
+  /// A token equal to the refused one is tried once more: the server side may have changed since
+  /// (a new key, a corrected clock). Refused again, it waits for a different token.
   Future<void> _storeUserToken(String token) async {
     if (token == state.userToken) {
-      if (state.userTokenRefused) {
+      if (!state.userTokenRefused) return;
+      if (state.userTokenRetried) {
         log.warn(
-          'The server already refused this user token; waiting for a new one',
+          'The server refused this user token again; waiting for a different one',
         );
+        return;
       }
-      return;
+      state.userTokenRetried = true;
+      log.info('Trying the refused user token once more');
+    } else {
+      state.userToken = token;
+      state.userTokenRetried = false;
+      _logUserTokenSet(token);
     }
-    state.userToken = token;
     state.userTokenRefused = false;
-    _logUserTokenSet(token);
     await _saveState();
     queue.kick();
   }
@@ -344,26 +351,39 @@ class SignalpostEngine {
   );
 
   /// The server refused [sent] with a `user_token_*` [code]. Marks the token refused and tells the
-  /// listeners, once per refused token, unless the user or token changed while the request was out.
+  /// listeners, once per refused token, unless the user or token changed while the request was out:
+  /// then it is sent again at once, up to [_maxInFlightResends] times in a row, then after a backoff.
   Future<StepResult> _userTokenRefused(_Credentials sent, String code) async {
     final user = sent.user;
     if (user == null) {
       return StepDrop('the server wants a user token ($code) while logged out');
     }
+    if (state.userTokenRefused) {
+      return const StepBlocked('waiting for updateUserToken');
+    }
+    // Not refused, so _credentials sends the current token: a different one went out before a change.
     if (user != state.externalId || sent.token != state.userToken) {
+      if (_inFlightResends++ < _maxInFlightResends) {
+        return const StepRetry(
+          'the user or token changed in flight; sending again',
+          after: Duration.zero,
+        );
+      }
       return const StepRetry(
-        'the user or token changed in flight; sending again',
-        after: Duration.zero,
+        'the user or token keeps changing in flight; backing off',
       );
     }
-    if (!state.userTokenRefused) {
-      state.userTokenRefused = true;
-      await _saveState();
-      log.warn('The server refused the user token ($code)');
-      _notifyUserTokenInvalidated();
-    }
+    state.userTokenRefused = true;
+    await _saveState();
+    log.warn('The server refused the user token ($code)');
+    _notifyUserTokenInvalidated();
     return const StepBlocked('waiting for updateUserToken');
   }
+
+  static const _maxInFlightResends = 3;
+
+  /// Immediate resends after in-flight user or token changes since the last step that did not retry.
+  int _inFlightResends = 0;
 
   void _notifyUserTokenInvalidated() {
     final user = state.externalId!;
@@ -600,6 +620,12 @@ class SignalpostEngine {
   // Queue steps. Each server call happens here and only here.
 
   Future<StepResult> _runStep(Operation op) async {
+    final r = await _step(op);
+    if (r is! StepRetry) _inFlightResends = 0;
+    return r;
+  }
+
+  Future<StepResult> _step(Operation op) async {
     final api = _api;
     if (api == null) return const StepBlocked('not initialized');
     switch (op) {

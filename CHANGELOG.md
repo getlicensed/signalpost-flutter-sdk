@@ -1,7 +1,9 @@
 ## 0.4.0
 
 - Identity verification. `Signalpost.login(externalId, userToken: ...)` and `Signalpost.updateUserToken` take a token minted by your backend, which the SDK sends as `Authorization-User: Bearer <token>` on every request while the user is logged in. The token is stored with the rest of the SDK state and never logged.
-- `Signalpost.addUserTokenInvalidatedListener` is called once per refused token when the server answers 401 `user_token_missing`, `user_token_invalid` or `user_token_expired`. The user's requests wait in the queue, survive restarts, and go out after a new token, a login with a token, or a logout. A refused token is never sent again. A refused in-app fetch uses the cache.
+- `Signalpost.addUserTokenInvalidatedListener` is called once per refused token when the server answers 401 `user_token_missing`, `user_token_invalid` or `user_token_expired`. The user's requests wait in the queue, survive restarts, and go out after a new token, a login with a token, or a logout. A refused token passed back by the app is tried once more; refused again, it waits for a different token. A refused in-app fetch uses the cache.
+- A refusal that crosses a user or token change in flight is resent at once at most three times in a row, then after the usual backoff, so the queue never spins.
+- Requests no longer follow HTTP redirects, so the client key and the user token never go to another host. A redirect is retried with backoff.
 
 ## 0.3.0
 

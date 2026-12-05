@@ -25,6 +25,7 @@ class DeviceState {
     this.logoutPending = false,
     this.userToken,
     this.userTokenRefused = false,
+    this.userTokenRetried = false,
     this.synced,
   }) : tags = tags ?? {};
 
@@ -66,11 +67,16 @@ class DeviceState {
   /// until the app supplies another token, logs in as someone else, or logs out.
   bool userTokenRefused;
 
+  /// The app passed the refused [userToken] back once and it was tried again. A second refusal of it
+  /// waits for a different token.
+  bool userTokenRetried;
+
   /// Changes the user. A token belongs to one user, so the previous user's goes with them.
   void setUser(String? id, {String? token}) {
     externalId = id;
     userToken = token;
     userTokenRefused = false;
+    userTokenRetried = false;
   }
 
   /// Whether the server's device row is bound to [externalId], as far as the last accepted sync shows.
@@ -164,6 +170,7 @@ class DeviceState {
     'logout_pending': logoutPending,
     'user_token': userToken,
     'user_token_refused': userTokenRefused,
+    'user_token_retried': userTokenRetried,
     'synced': synced,
   });
 
@@ -190,6 +197,7 @@ class DeviceState {
       logoutPending: j['logout_pending'] as bool? ?? false,
       userToken: j['user_token'] as String?,
       userTokenRefused: j['user_token_refused'] as bool? ?? false,
+      userTokenRetried: j['user_token_retried'] as bool? ?? false,
       synced: (j['synced'] as Map?)?.cast<String, Object?>(),
     );
   }

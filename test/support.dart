@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:signalpost_flutter/src/api/api.dart';
@@ -110,7 +111,21 @@ class Recorded {
 }
 
 /// A fake Signalpost server. [respond] can be replaced per test to simulate failures.
+///
+/// Past [maxRequests] it throws instead of answering, which the engine cannot take for a network
+/// failure, and the test fails at teardown: a retry loop fails fast instead of hanging the test.
 class FakeServer {
+  FakeServer() {
+    addTearDown(() {
+      if (requests.length > maxRequests) {
+        fail(
+          'FakeServer got ${requests.length} requests, more than $maxRequests: a retry loop?',
+        );
+      }
+    });
+  }
+
+  static const maxRequests = 200;
   final requests = <Recorded>[];
   int deviceCounter = 0;
   http.Response? Function(Recorded r)? override;
@@ -125,6 +140,9 @@ class FakeServer {
         : (jsonDecode(req.body) as Map).cast<String, Object?>();
     final r = Recorded(req.method, req.url.path, body, headers: req.headers);
     requests.add(r);
+    if (requests.length > maxRequests) {
+      throw StateError('FakeServer: more than $maxRequests requests');
+    }
     final o = override?.call(r);
     if (o != null) return o;
     if (r.method == 'PUT' && r.path == '/v1/devices') {

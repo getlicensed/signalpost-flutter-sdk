@@ -246,10 +246,11 @@ Signalpost.addUserTokenInvalidatedListener((externalId) async {
 
 - The SDK sends the token as `Authorization-User: Bearer <token>` on every request while a user is logged in. It never sends it while logged out. It does not read the token, and it logs only its length.
 - The token is stored on the device with the rest of the SDK state. `login` with another user id drops the previous user's token, and `logout` drops it too.
-- When the server refuses the token (missing, invalid or expired), the listener is called once for that token. The user's requests (device updates, sessions, outcomes, in-app events) wait in the queue and are not lost. The SDK does not send the refused token again, even after a restart, and passing the same token back does not release them. `updateUserToken` with a new token, `login` with a token, or `logout` sends them in order. After `logout` they go out for the now anonymous device.
+- When the server refuses the token (missing, invalid or expired), the listener is called once for that token. The user's requests (device updates, sessions, outcomes, in-app events) wait in the queue and are not lost. If the app passes the refused token back, the SDK tries it once more, in case the server side changed (a new key, a corrected clock); refused again, it is not sent until a different token arrives, even after a restart. `updateUserToken` with a new token, `login` with a token, or `logout` sends them in order. After `logout` they go out for the now anonymous device.
 - A refused in-app message fetch falls back to the cached messages. The next fetch after a new token asks again.
 - Opens still go out while a token is refused, without the token. Native code posts received receipts without it.
 - Anonymous devices are never held.
+- The SDK does not follow HTTP redirects, so the client key and the token never go to another host. Set the API URL to the final address; a redirect is retried with backoff and logged.
 - Under the `required` mode, builds with an SDK older than 0.4.0 send no token. The server refuses their login and their updates, sessions, outcomes and in-app calls for a logged-in device, and they cannot recover. Ship 0.4.0 and wait for your users to update before you switch to `required`. Use `optional` in the meantime.
 
 ### Placeholders
