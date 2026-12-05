@@ -23,6 +23,8 @@ class DeviceState {
     this.legacyId,
     this.legacyClaimed = false,
     this.logoutPending = false,
+    this.userToken,
+    this.userTokenRefused = false,
     this.synced,
   }) : tags = tags ?? {};
 
@@ -55,6 +57,27 @@ class DeviceState {
   /// `external_user_id: null`; otherwise a missing external id is left out, so the server keeps the one
   /// it has (an imported device's, for one).
   bool logoutPending;
+
+  /// The identity verification token for [externalId], minted by the app's backend. Opaque: never
+  /// decoded, and never logged.
+  String? userToken;
+
+  /// The server refused [userToken] (or the lack of one) for [externalId]. User-level requests wait
+  /// until the app supplies another token, logs in as someone else, or logs out.
+  bool userTokenRefused;
+
+  /// Changes the user. A token belongs to one user, so the previous user's goes with them.
+  void setUser(String? id, {String? token}) {
+    externalId = id;
+    userToken = token;
+    userTokenRefused = false;
+  }
+
+  /// Whether the server's device row is bound to [externalId], as far as the last accepted sync shows.
+  bool get userSynced =>
+      deviceId != null &&
+      !logoutPending &&
+      synced?['external_user_id'] == externalId;
 
   /// The body the server last accepted for [deviceId]; a sync with an equal body is skipped.
   Map<String, Object?>? synced;
@@ -139,6 +162,8 @@ class DeviceState {
     'legacy_id': legacyId,
     'legacy_claimed': legacyClaimed,
     'logout_pending': logoutPending,
+    'user_token': userToken,
+    'user_token_refused': userTokenRefused,
     'synced': synced,
   });
 
@@ -163,6 +188,8 @@ class DeviceState {
       legacyId: j['legacy_id'] as String?,
       legacyClaimed: j['legacy_claimed'] as bool? ?? false,
       logoutPending: j['logout_pending'] as bool? ?? false,
+      userToken: j['user_token'] as String?,
+      userTokenRefused: j['user_token_refused'] as bool? ?? false,
       synced: (j['synced'] as Map?)?.cast<String, Object?>(),
     );
   }

@@ -31,6 +31,14 @@ class ApiUnauthorized extends ApiResult {
   final int status;
 }
 
+/// 401 with a `user_token_*` code (`user_token_missing`, `user_token_invalid`,
+/// `user_token_expired`): the app's identity verification is on and refused the user token sent,
+/// or the lack of one. Sending again with the same token will not help.
+class ApiUserTokenRefused extends ApiResult {
+  const ApiUserTokenRefused(this.code);
+  final String code;
+}
+
 /// Any other 4xx. The request itself is bad and will never succeed.
 class ApiRejected extends ApiResult {
   const ApiRejected(this.status, this.body);
@@ -59,6 +67,12 @@ class InAppFetchFailed extends InAppFetchResult {
   final String reason;
 }
 
+/// The server refused the user token. Like any failure, the cached list stays in use.
+class InAppUserTokenRefused extends InAppFetchFailed {
+  const InAppUserTokenRefused(this.code) : super('user token refused ($code)');
+  final String code;
+}
+
 /// The device is not registered yet, so there is nothing to ask for. Fetch again once it is.
 class InAppNoDevice extends InAppFetchResult {
   const InAppNoDevice();
@@ -80,33 +94,40 @@ class SignalpostApi {
   final http.Client _client;
 
   /// `PUT /v1/devices`: register or refresh a device, upserted by provider and token.
-  Future<ApiResult> registerDevice(Map<String, Object?> body) =>
-      _send('PUT', '/v1/devices', body);
+  Future<ApiResult> registerDevice(
+    Map<String, Object?> body, {
+    String? userToken,
+  }) => _send('PUT', '/v1/devices', body, userToken);
 
   /// `PATCH /v1/devices/{id}`: partial update. `tags` replaces the whole map.
-  Future<ApiResult> updateDevice(String deviceId, Map<String, Object?> body) =>
-      _send('PATCH', '/v1/devices/$deviceId', body);
+  Future<ApiResult> updateDevice(
+    String deviceId,
+    Map<String, Object?> body, {
+    String? userToken,
+  }) => _send('PATCH', '/v1/devices/$deviceId', body, userToken);
 
   /// `POST /v1/events/opened`. The server ignores repeats for the same device and notification.
   Future<ApiResult> reportOpened({
     required String deviceId,
     required String notificationId,
     required DateTime openedAt,
+    String? userToken,
   }) => _send('POST', '/v1/events/opened', {
     'device_id': deviceId,
     'notification_id': notificationId,
     'opened_at': openedAt.toUtc().toIso8601String(),
-  });
+  }, userToken);
 
   /// `POST /v1/devices/{id}/sessions` (phase 1). A repeated `client_session_id` counts once.
   Future<ApiResult> startSession({
     required String deviceId,
     required String clientSessionId,
     int? previousSessionSeconds,
+    String? userToken,
   }) => _send('POST', '/v1/devices/$deviceId/sessions', {
     'client_session_id': clientSessionId,
     'previous_session_seconds': ?previousSessionSeconds,
-  });
+  }, userToken);
 
   /// `POST /v1/events/custom` (phase 1). The server attributes the event to a notification.
   Future<ApiResult> customEvent({
@@ -114,27 +135,31 @@ class SignalpostApi {
     required String name,
     required DateTime occurredAt,
     double? value,
+    String? userToken,
   }) => _send('POST', '/v1/events/custom', {
     'device_id': deviceId,
     'name': name,
     'value': ?value,
     'occurred_at': occurredAt.toUtc().toIso8601String(),
-  });
+  }, userToken);
 
   /// `GET /v1/inapp/messages` (phase 3). With [etag], a 304 means the cached list is current.
   Future<InAppFetchResult> inAppMessages({
     required String deviceId,
     String? etag,
+    String? userToken,
   }) async {
     final (res, failure) = await _request(
       'GET',
       '/v1/inapp/messages?device_id=${Uri.encodeQueryComponent(deviceId)}',
       null,
+      userToken,
       headers: {'If-None-Match': ?etag},
     );
     if (res == null) return InAppFetchFailed(failure!.reason);
     if (res.statusCode == 304) return const InAppNotModified();
     final r = classify(res.statusCode, res.body, res.headers['retry-after']);
+    if (r is ApiUserTokenRefused) return InAppUserTokenRefused(r.code);
     if (r is! ApiOk) return InAppFetchFailed('http ${res.statusCode}');
     final data = r.body['data'];
     if (data is! List) return const InAppFetchFailed('no data list');
@@ -148,35 +173,42 @@ class SignalpostApi {
     required String type,
     required DateTime occurredAt,
     String? buttonId,
+    String? userToken,
   }) => _send('POST', '/v1/inapp/events', {
     'message_id': messageId,
     'device_id': deviceId,
     'type': type,
     'button_id': ?buttonId,
     'occurred_at': occurredAt.toUtc().toIso8601String(),
-  });
+  }, userToken);
 
   Future<ApiResult> _send(
     String method,
     String path,
     Map<String, Object?>? body,
+    String? userToken,
   ) async {
-    final (res, failure) = await _request(method, path, body);
+    final (res, failure) = await _request(method, path, body, userToken);
     if (res == null) return failure!;
     return classify(res.statusCode, res.body, res.headers['retry-after']);
   }
 
-  /// The response, or an [ApiRetry] for a timeout or network failure.
+  /// The response, or an [ApiRetry] for a timeout or network failure. [userToken], the logged-in
+  /// user's identity verification token, goes in `Authorization-User`.
   Future<(http.Response?, ApiRetry?)> _request(
     String method,
     String path,
-    Map<String, Object?>? body, {
+    Map<String, Object?>? body,
+    String? userToken, {
     Map<String, String> headers = const {},
   }) async {
     final req = http.Request(method, Uri.parse('${_trimSlash(baseUrl)}$path'))
       ..headers.addAll(headers)
       ..headers['Authorization'] = 'Bearer $clientKey'
       ..headers['Accept'] = 'application/json';
+    if (userToken != null) {
+      req.headers['Authorization-User'] = 'Bearer $userToken';
+    }
     if (body != null) {
       req.headers['Content-Type'] = 'application/json';
       req.body = jsonEncode(body);
@@ -204,6 +236,12 @@ class SignalpostApi {
       }
     }
     if (status == 404) return const ApiNotFound();
+    if (status == 401) {
+      final code = _problemCode(body);
+      if (code != null && code.startsWith('user_token_')) {
+        return ApiUserTokenRefused(code);
+      }
+    }
     if (status == 401 || status == 403) return ApiUnauthorized(status);
     if (status == 408 || status == 429 || status >= 500) {
       final secs = int.tryParse(retryAfter ?? '');
@@ -213,6 +251,17 @@ class SignalpostApi {
       );
     }
     return ApiRejected(status, body);
+  }
+
+  static String? _problemCode(String body) {
+    try {
+      return switch (jsonDecode(body)) {
+        {'code': final String code} => code,
+        _ => null,
+      };
+    } on FormatException {
+      return null;
+    }
   }
 
   static String _trimSlash(String s) =>

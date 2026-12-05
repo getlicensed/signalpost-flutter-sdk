@@ -13,7 +13,7 @@ import 'state.dart';
 import 'storage.dart';
 import 'tracking.dart';
 
-const sdkVersion = '0.3.0';
+const sdkVersion = '0.4.0';
 
 typedef ApiFactory = SignalpostApi Function(String apiUrl, String clientKey);
 typedef Clock = DateTime Function();
@@ -90,6 +90,7 @@ class SignalpostEngine {
   final clickListeners = <void Function(NotificationClickEvent)>[];
   final foregroundListeners = <void Function(NotificationWillDisplayEvent)>[];
   final receivedListeners = <void Function(SignalpostNotification)>[];
+  final userTokenInvalidatedListeners = <void Function(String externalId)>[];
   final List<NotificationClickEvent> _unclaimedClicks = [];
 
   // Consent.
@@ -172,6 +173,8 @@ class SignalpostEngine {
         await _guard('queued call', call);
       }
       _beforeInit.clear();
+      // A refusal from an earlier run: this run's listeners have not heard of it yet.
+      if (_waitingForUserToken) _notifyUserTokenInvalidated();
     });
   }
 
@@ -251,27 +254,123 @@ class SignalpostEngine {
 
   // User.
 
-  Future<void> login(String externalId) => _whenReady('login', () async {
-    if (externalId.isEmpty || externalId.length > 128) {
-      log.error('login: external id must be 1 to 128 characters');
-      return;
-    }
-    if (state.externalId == externalId) return;
-    state.externalId = externalId;
-    state.logoutPending = false;
-    await _deviceChanged();
-    _notifyUser();
-  });
+  Future<void> login(String externalId, {String? userToken}) =>
+      _whenReady('login', () async {
+        if (externalId.isEmpty || externalId.length > 128) {
+          log.error('login: external id must be 1 to 128 characters');
+          return;
+        }
+        final token = userToken == null || userToken.isNotEmpty
+            ? userToken
+            : null;
+        if (token == null && userToken != null) {
+          log.error('login: the user token is empty; ignored');
+        }
+        if (state.externalId == externalId) {
+          if (token != null) await _storeUserToken(token);
+          return;
+        }
+        state.setUser(externalId, token: token);
+        state.logoutPending = false;
+        if (token != null) _logUserTokenSet(token);
+        await _deviceChanged();
+        _notifyUser();
+      });
 
+  /// Requests held for a refused token are released by a logout too: the logout sync unbinds the
+  /// device without a token, and the held requests then go out for the anonymous device. Dropping
+  /// them would lose sessions, outcomes and in-app counts the server accepts anonymously.
   Future<void> logout() => _whenReady('logout', () async {
     if (state.externalId == null) return;
-    state.externalId = null;
+    state.setUser(null);
     state.logoutPending = true;
     await _deviceChanged();
     _notifyUser();
   });
 
   String? get externalId => state.externalId;
+
+  Future<void> updateUserToken(String token) =>
+      _whenReady('updateUserToken', () async {
+        if (state.externalId == null) {
+          log.warn('updateUserToken called while logged out; ignored');
+          return;
+        }
+        if (token.isEmpty) {
+          log.error('updateUserToken: the token is empty; ignored');
+          return;
+        }
+        await _storeUserToken(token);
+      });
+
+  void addUserTokenInvalidatedListener(void Function(String) listener) {
+    userTokenInvalidatedListeners.add(listener);
+    final user = state.externalId;
+    if (_initialized && _waitingForUserToken && user != null) {
+      _call('user token listener', () => listener(user));
+    }
+  }
+
+  Future<void> _storeUserToken(String token) async {
+    if (token == state.userToken) {
+      if (state.userTokenRefused) {
+        log.warn(
+          'The server already refused this user token; waiting for a new one',
+        );
+      }
+      return;
+    }
+    state.userToken = token;
+    state.userTokenRefused = false;
+    _logUserTokenSet(token);
+    await _saveState();
+    queue.kick();
+  }
+
+  void _logUserTokenSet(String token) =>
+      log.info('User token set (${token.length} characters)');
+
+  /// A logged-in user whose token the server refused. Their requests wait in the queue.
+  bool get _waitingForUserToken =>
+      state.externalId != null && state.userTokenRefused;
+
+  /// Who a request goes out as: the user, and the token to send for them. No token is sent while
+  /// logged out or once the server refused it.
+  _Credentials get _credentials => (
+    user: state.externalId,
+    token: state.externalId != null && !state.userTokenRefused
+        ? state.userToken
+        : null,
+  );
+
+  /// The server refused [sent] with a `user_token_*` [code]. Marks the token refused and tells the
+  /// listeners, once per refused token, unless the user or token changed while the request was out.
+  Future<StepResult> _userTokenRefused(_Credentials sent, String code) async {
+    final user = sent.user;
+    if (user == null) {
+      return StepDrop('the server wants a user token ($code) while logged out');
+    }
+    if (user != state.externalId || sent.token != state.userToken) {
+      return const StepRetry(
+        'the user or token changed in flight; sending again',
+        after: Duration.zero,
+      );
+    }
+    if (!state.userTokenRefused) {
+      state.userTokenRefused = true;
+      await _saveState();
+      log.warn('The server refused the user token ($code)');
+      _notifyUserTokenInvalidated();
+    }
+    return const StepBlocked('waiting for updateUserToken');
+  }
+
+  void _notifyUserTokenInvalidated() {
+    final user = state.externalId!;
+    for (final l in List.of(userTokenInvalidatedListeners)) {
+      _call('user token listener', () => l(user));
+    }
+  }
 
   Future<void> addTags(Map<String, Object> tags) => _whenReady(
     'addTags',
@@ -509,36 +608,44 @@ class SignalpostEngine {
       case ReportOpen(:final notificationId, :final openedAt):
         final (id, wait) = await _ensureDevice(api);
         if (wait != null) return wait;
-        return _eventResult(
-          await api.reportOpened(
-            deviceId: id,
-            notificationId: notificationId,
-            openedAt: openedAt,
-          ),
-          'open',
+        final sent = _credentials;
+        final r = await api.reportOpened(
+          deviceId: id,
+          notificationId: notificationId,
+          openedAt: openedAt,
+          userToken: sent.token,
         );
+        // Opens need no user token, so a refused one is dropped from the open, not the open itself.
+        if (r is ApiUserTokenRefused && sent.token != null) {
+          await _userTokenRefused(sent, r.code);
+          return const StepRetry(
+            'user token refused; sending the open without it',
+            after: Duration.zero,
+          );
+        }
+        return _eventResult(r, 'open');
       case StartSession(:final clientSessionId, :final previousSessionSeconds):
-        final (id, wait) = await _ensureDevice(api);
-        if (wait != null) return wait;
-        return _eventResult(
-          await api.startSession(
+        return _userEvent(
+          api,
+          'sessions',
+          (id, token) => api.startSession(
             deviceId: id,
             clientSessionId: clientSessionId,
             previousSessionSeconds: previousSessionSeconds,
+            userToken: token,
           ),
-          'sessions',
         );
       case TrackEvent(:final name, :final value, :final occurredAt):
-        final (id, wait) = await _ensureDevice(api);
-        if (wait != null) return wait;
-        return _eventResult(
-          await api.customEvent(
+        return _userEvent(
+          api,
+          'custom events',
+          (id, token) => api.customEvent(
             deviceId: id,
             name: name,
             value: value,
             occurredAt: occurredAt,
+            userToken: token,
           ),
-          'custom events',
         );
       case InAppEvent(
         :final messageId,
@@ -546,19 +653,46 @@ class SignalpostEngine {
         :final buttonId,
         :final occurredAt,
       ):
-        final (id, wait) = await _ensureDevice(api);
-        if (wait != null) return wait;
-        return _eventResult(
-          await api.inAppEvent(
+        return _userEvent(
+          api,
+          'in-app events',
+          (id, token) => api.inAppEvent(
             deviceId: id,
             messageId: messageId,
             type: type.name,
             buttonId: buttonId,
             occurredAt: occurredAt,
+            userToken: token,
           ),
-          'in-app events',
         );
     }
+  }
+
+  /// A request the server judges against the device's user. It waits while that user's token is
+  /// refused. A refusal while the server's device row is still bound to someone else (a login,
+  /// switch or logout queued behind this request) syncs the current user first and sends again.
+  Future<StepResult> _userEvent(
+    SignalpostApi api,
+    String what,
+    Future<ApiResult> Function(String deviceId, String? userToken) send,
+  ) async {
+    if (_waitingForUserToken) {
+      return const StepBlocked('waiting for updateUserToken');
+    }
+    final (id, wait) = await _ensureDevice(api);
+    if (wait != null) return wait;
+    final sent = _credentials;
+    final r = await send(id, sent.token);
+    if (r is! ApiUserTokenRefused) return _eventResult(r, what);
+    if (!state.userSynced) {
+      final synced = await _syncDevice(api);
+      if (synced is! StepDone) return synced;
+      return const StepRetry(
+        'synced the current user; sending again',
+        after: Duration.zero,
+      );
+    }
+    return _userTokenRefused(sent, r.code);
   }
 
   /// Events need a device id. Registers first when there is none, so an event never waits on a
@@ -580,16 +714,27 @@ class SignalpostEngine {
     final body = state.body(sdkVersion);
     final id = state.deviceId;
     if (id != null && _sameJson(state.synced, body)) return const StepDone();
+    if (_waitingForUserToken) {
+      return const StepBlocked('waiting for updateUserToken');
+    }
     final previous = _subscriptionSnapshot();
+    final sent = _credentials;
     var registered = id == null;
     var r = registered
-        ? await api.registerDevice({...body, ...state.registration()})
-        : await api.updateDevice(id, body);
+        ? await api.registerDevice({
+            ...body,
+            ...state.registration(),
+          }, userToken: sent.token)
+        : await api.updateDevice(id, body, userToken: sent.token);
     if (r is ApiNotFound && id != null) {
       log.info('Device $id is gone on the server; registering again');
       registered = true;
-      r = await api.registerDevice({...body, ...state.registration()});
+      r = await api.registerDevice({
+        ...body,
+        ...state.registration(),
+      }, userToken: sent.token);
     }
+    if (r is ApiUserTokenRefused) return _userTokenRefused(sent, r.code);
     if (r is! ApiOk) return _failure(r);
     final newId = r.body['id'] as String?;
     if (newId != null) state.deviceId = newId;
@@ -629,6 +774,10 @@ class SignalpostEngine {
       'client key rejected ($status); check the key in initialize',
       after: queue.maxBackoff,
     ),
+    ApiUserTokenRefused(:final code) => StepRetry(
+      'user token refused ($code) on a request sent without one',
+      after: queue.maxBackoff,
+    ),
     ApiRejected(:final status, :final body) => StepDrop(
       'server rejected it ($status): $body',
     ),
@@ -644,7 +793,21 @@ class SignalpostEngine {
     }
     final id = state.deviceId;
     if (id == null) return const InAppNoDevice();
-    return api.inAppMessages(deviceId: id, etag: etag);
+    if (_waitingForUserToken) {
+      return const InAppFetchFailed('waiting for updateUserToken');
+    }
+    final sent = _credentials;
+    final r = await api.inAppMessages(
+      deviceId: id,
+      etag: etag,
+      userToken: sent.token,
+    );
+    // While the device row is still bound to the previous user the refusal says nothing about this
+    // user's token; the next fetch, after the sync, asks again.
+    if (r is InAppUserTokenRefused && state.userSynced) {
+      await _userTokenRefused(sent, r.code);
+    }
+    return r;
   }
 
   Future<void> _setInAppTags(Map<String, String?> tags) async {
@@ -759,6 +922,8 @@ class SignalpostEngine {
         '${h.substring(16, 20)}-${h.substring(20)}';
   }
 }
+
+typedef _Credentials = ({String? user, String? token});
 
 bool _sameMap(Map<String, String> a, Map<String, String> b) =>
     a.length == b.length && a.entries.every((e) => b[e.key] == e.value);

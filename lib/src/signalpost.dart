@@ -62,11 +62,31 @@ abstract final class Signalpost {
   /// Records the user's privacy consent. Remembered across launches.
   static void consentGiven(bool given) => _e.setConsentGiven(given);
 
-  /// Links this device to your user id (1 to 128 characters).
-  static Future<void> login(String externalId) => _e.login(externalId);
+  /// Links this device to your user id (1 to 128 characters). With identity verification on, pass
+  /// the [userToken] your backend minted for this user. Logging in as another user drops the
+  /// previous user's token.
+  static Future<void> login(String externalId, {String? userToken}) =>
+      _e.login(externalId, userToken: userToken);
 
-  /// Removes the user id from this device. Tags stay on the device.
+  /// Removes the user id and its token from this device. Tags stay on the device.
   static Future<void> logout() => _e.logout();
+
+  /// Replaces the logged-in user's identity verification token, for example after
+  /// [addUserTokenInvalidatedListener] fired. Requests held for a refused token are sent again.
+  static Future<void> updateUserToken(String token) =>
+      _e.updateUserToken(token);
+
+  /// Called with the external id when the server refuses that user's token (missing, invalid or
+  /// expired), once per refused token. Ask your backend for a new token and pass it to
+  /// [updateUserToken]; until then the user's requests wait on the device. A listener added while
+  /// a refusal is outstanding is called right away.
+  static void addUserTokenInvalidatedListener(
+    void Function(String externalId) listener,
+  ) => _e.addUserTokenInvalidatedListener(listener);
+
+  static void removeUserTokenInvalidatedListener(
+    void Function(String externalId) listener,
+  ) => _e.userTokenInvalidatedListeners.remove(listener);
 }
 
 class SignalpostDebug {

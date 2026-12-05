@@ -1,3 +1,8 @@
+## 0.4.0
+
+- Identity verification. `Signalpost.login(externalId, userToken: ...)` and `Signalpost.updateUserToken` take a token minted by your backend, which the SDK sends as `Authorization-User: Bearer <token>` on every request while the user is logged in. The token is stored with the rest of the SDK state and never logged.
+- `Signalpost.addUserTokenInvalidatedListener` is called once per refused token when the server answers 401 `user_token_missing`, `user_token_invalid` or `user_token_expired`. The user's requests wait in the queue, survive restarts, and go out after a new token, a login with a token, or a logout. A refused token is never sent again. A refused in-app fetch uses the cache.
+
 ## 0.3.0
 
 - In-app messages: `Signalpost.InAppMessages` with triggers, `paused`, and click and lifecycle listeners. The SDK fetches messages at session start with `If-None-Match`, caches them across restarts (a failed fetch keeps the cache), evaluates triggers and frequency on the device, and draws modal, full screen, top banner and bottom banner layouts over the app with no setup beyond `initialize`.

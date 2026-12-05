@@ -115,8 +115,10 @@ All members are static. Every method is safe to call before `initialize`: calls 
 | Member | What it does |
 | --- | --- |
 | `initialize({appId, clientKey, apiUrl})` | Starts the SDK, registers or updates the device, and starts a session. Call once. |
-| `login(externalId)` | Sets your user id (1 to 128 characters) on this device. |
-| `logout()` | Clears the user id. Tags stay. |
+| `login(externalId, {userToken})` | Sets your user id (1 to 128 characters) on this device. Pass `userToken` when identity verification is on. |
+| `logout()` | Clears the user id and its token. Tags stay. |
+| `updateUserToken(token)` | Replaces the logged-in user's identity verification token and sends any requests held for it. |
+| `addUserTokenInvalidatedListener(listener)` / `removeUserTokenInvalidatedListener(listener)` | Called with the external id when the server refuses that user's token. |
 | `consentRequired(bool)` | When true, nothing leaves the device until `consentGiven(true)`. Call before `initialize`. |
 | `consentGiven(bool)` | Records consent. Remembered across launches. `false` stops sending again. |
 
@@ -228,6 +230,27 @@ Impressions, clicks and dismissals go through the same queue as other calls (`PO
 - Each Signalpost push posts `/v1/events/received` once, from native code, so the console can count confirmed deliveries.
 - A session starts at launch and when the app returns after 30 seconds or more in the background (`POST /v1/devices/{id}/sessions`). Outcomes post `/v1/events/custom`. A server that answers 404 for these is treated as not supporting them, and the SDK carries on.
 - The device's time zone and its sessions are what the server's per-user delivery uses: local-time delivery sends at a time of day on the device's own clock, and intelligent delivery at the hour the device is most often in use.
+
+### Identity verification
+
+When identity verification is on for the app, the server checks that a device bound to a user id really belongs to that user. Your backend mints a short-lived token for the user after its own login, and the app hands it to the SDK. The backend side is in `docs/integration-guide.md`, "Turn on identity verification".
+
+```dart
+await Signalpost.login('emp_1042', userToken: tokenFromYourBackend);
+
+Signalpost.addUserTokenInvalidatedListener((externalId) async {
+  final fresh = await yourBackend.signalpostToken(externalId);
+  await Signalpost.updateUserToken(fresh);
+});
+```
+
+- The SDK sends the token as `Authorization-User: Bearer <token>` on every request while a user is logged in. It never sends it while logged out. It does not read the token, and it logs only its length.
+- The token is stored on the device with the rest of the SDK state. `login` with another user id drops the previous user's token, and `logout` drops it too.
+- When the server refuses the token (missing, invalid or expired), the listener is called once for that token. The user's requests (device updates, sessions, outcomes, in-app events) wait in the queue and are not lost. The SDK does not send the refused token again, even after a restart, and passing the same token back does not release them. `updateUserToken` with a new token, `login` with a token, or `logout` sends them in order. After `logout` they go out for the now anonymous device.
+- A refused in-app message fetch falls back to the cached messages. The next fetch after a new token asks again.
+- Opens still go out while a token is refused, without the token. Native code posts received receipts without it.
+- Anonymous devices are never held.
+- Under the `required` mode, builds with an SDK older than 0.4.0 send no token. The server refuses their login and their updates, sessions, outcomes and in-app calls for a logged-in device, and they cannot recover. Ship 0.4.0 and wait for your users to update before you switch to `required`. Use `optional` in the meantime.
 
 ### Placeholders
 
