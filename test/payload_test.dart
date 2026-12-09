@@ -4,8 +4,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:signalpost_flutter/src/notifications/payload.dart';
 
-/// Payloads rendered by the real Go providers. internal/provider/sdkfixture_test.go writes the file and fails
-/// when it is stale: `go test ./internal/provider -run TestSDKFixtures -update`.
+/// Payloads rendered by the server's real Go providers. The server repo's internal/provider/sdkfixture_test.go
+/// writes the original; tool/sync_payload_fixture.sh copies it here. See PAYLOAD.md, "Keep the test fixture in sync".
 final fixtures =
     (jsonDecode(File('test/fixtures/provider_payloads.json').readAsStringSync())
             as Map)

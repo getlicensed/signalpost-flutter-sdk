@@ -1,6 +1,6 @@
 # Push payload contract
 
-This page describes what Signalpost sends to a device and how `signalpost_flutter` reads it. It follows the Go providers in `internal/provider/apns/apns.go` and `internal/provider/fcm/fcm.go`. Change this page in the same commit as either provider. `go test ./internal/provider` fails when `test/fixtures/provider_payloads.json`, which the Dart payload tests parse, no longer matches the providers; regenerate it with `-run TestSDKFixtures -update`.
+This page describes what Signalpost sends to a device and how `signalpost_flutter` reads it. It follows the Go providers in the server repo, [`internal/provider/apns/apns.go`](https://github.com/getlicensed/signalpost/blob/main/internal/provider/apns/apns.go) and [`internal/provider/fcm/fcm.go`](https://github.com/getlicensed/signalpost/blob/main/internal/provider/fcm/fcm.go). When either provider changes what it sends, update this page and the test fixture in the same change. See [Keep the test fixture in sync](#keep-the-test-fixture-in-sync).
 
 ## Notification request fields
 
@@ -158,7 +158,7 @@ For each push with `signalpost_notification_id`, native code posts `POST /v1/eve
 It posts once per notification id (the latest 200 ids are remembered), does not retry, and never delays display by more than 2 seconds on iOS. It posts from:
 
 - Android: the messaging service, for data-only pushes in every app state and for notification messages while the app is in the foreground. When the app is in the background or not running, Android draws a notification message itself and never starts the SDK's messaging service, so no code of the app runs and no receipt is posted. Received counts on Android are therefore complete only with `android_delivery: sdk`.
-- iOS: the Notification Service Extension, for every visible push (the server sets `mutable-content` on each), when the app and the extension share the App Group (README, "Notification Service Extension"). The plugin also posts for pushes it sees while running: `willPresent` in the foreground and background `content-available` pushes.
+- iOS: the Notification Service Extension, for every visible push (the server sets `mutable-content` on each), when the app and the extension share the App Group (see [Add the Notification Service Extension](README.md#add-the-notification-service-extension) in the README). The plugin also posts for pushes it sees while running: `willPresent` in the foreground and background `content-available` pushes.
 
 The console's Received count therefore counts SDK devices only, and on Android only `sdk` delivery or foreground pushes.
 
@@ -170,3 +170,27 @@ The console's Received count therefore counts SDK devices only, and on Android o
 - For a push with `signalpost_badge_increment`, it adds the increment to the stored count, keeps the result at 0 or more, stores it, and sets it as the notification's badge.
 
 `clearAll()` sets the badge and the stored count to 0. The extension cannot read the real badge, so a badge your app sets another way, for example through another plugin, is not seen, and the next increment starts from the last count the SDK stored. Without the App Group, or without the extension, an increment push leaves the badge unchanged.
+
+## Keep the test fixture in sync
+
+`test/fixtures/provider_payloads.json` holds payloads that the server's real providers rendered. `test/payload_test.dart` parses each one, so the SDK is tested against what the server sends, not against hand-written JSON.
+
+The server repo owns the original, [`internal/provider/testdata/provider_payloads.json`](https://github.com/getlicensed/signalpost/blob/main/internal/provider/testdata/provider_payloads.json). Its golden test, `TestSDKFixturesMatchProviders` in [`internal/provider/sdkfixture_test.go`](https://github.com/getlicensed/signalpost/blob/main/internal/provider/sdkfixture_test.go), fails when a provider change makes the file stale.
+
+When a server change touches the payload:
+
+1. In the server checkout, regenerate the file:
+
+   ```sh
+   go test ./internal/provider -run TestSDKFixtures -update
+   ```
+
+2. In this repo, copy it over and run the payload tests:
+
+   ```sh
+   tool/sync_payload_fixture.sh ../signalpost
+   ```
+
+   The argument is the path to the server checkout.
+3. If a test fails, update the SDK's parser in `lib/src/notifications/payload.dart` and this page.
+4. Commit the fixture with the SDK change. Release a new SDK version if the parser changed.
