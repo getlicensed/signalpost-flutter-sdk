@@ -212,8 +212,8 @@ class SignalpostPushSubscription {
   /// Turns pushes back on. Asks for permission first when it is missing.
   Future<void> optIn() => Signalpost._e.optIn();
 
-  /// Stops pushes to this device without touching the system permission. The device is removed
-  /// from the server until [optIn].
+  /// Stops pushes to this device without touching the system permission. The device keeps its id,
+  /// tags and user id on the server (`push_enabled: false`) until [optIn].
   Future<void> optOut() => Signalpost._e.optOut();
 
   void addObserver(
