@@ -44,6 +44,6 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
-# Firebase config is per developer; see sdk/flutter/README.md.
+# Firebase config is per developer; see TESTING.md.
 /android/app/google-services.json
 /ios/Runner/GoogleService-Info.plist

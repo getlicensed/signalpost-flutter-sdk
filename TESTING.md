@@ -20,11 +20,11 @@ Never use a **Server** key (`sk_`) in the tester app. A server key can send push
 
 ## 2. Install the app on Android (developer, then tester)
 
-1. **(developer)** Download `google-services.json` for `com.signalpost.tester` from Firebase and put it in `sdk/flutter/example/android/app/`.
+1. **(developer)** Download `google-services.json` for `com.signalpost.tester` from Firebase and put it in `example/android/app/` of this repo.
 2. **(developer)** Build and install:
 
    ```sh
-   cd sdk/flutter/example
+   cd example
    flutter build apk --debug
    adb install build/app/outputs/flutter-apk/app-debug.apk
    ```
@@ -34,9 +34,9 @@ Never use a **Server** key (`sk_`) in the tester app. A server key can send push
 
 ## 3. Install the app on iOS (developer, then tester)
 
-1. **(developer)** Open `sdk/flutter/example/ios/Runner.xcworkspace` in Xcode (run `flutter pub get` and `pod install` in `example/ios` first).
+1. **(developer)** Open `example/ios/Runner.xcworkspace` in Xcode (run `flutter pub get` and `pod install` in `example/ios` first).
 2. **(developer)** Select the Runner target. Under **Signing & Capabilities**, choose your team and, if needed, change the bundle id from `com.signalpost.tester` to one your team owns. Upload an APNs key for that bundle id in the console.
-3. **(developer)** For images and buttons, add the Notification Service Extension as described in README.md, "Notification Service Extension".
+3. **(developer)** For images and buttons, add the Notification Service Extension as [Add the Notification Service Extension](README.md#add-the-notification-service-extension) in the README describes.
 4. **(developer)** Connect the iPhone and run `flutter run --release`, or archive and distribute through TestFlight. A build from Xcode uses the APNs sandbox; set the console's APNs environment to match.
 5. Open **Signalpost Tester** on the iPhone.
 
@@ -50,7 +50,7 @@ Never use a **Server** key (`sk_`) in the tester app. A server key can send push
 6. Open the **Device** tab. Within a few seconds you see a **Device id**, a **Push token**, permission `granted` and opted in `yes`.
 7. Select the copy button next to **Device id**. You need it to send a test push.
 
-If the device id stays "not registered yet", see "Troubleshooting" in README.md.
+If the device id stays "not registered yet", see [Troubleshooting](README.md#troubleshooting) in the README.
 
 **(developer)** To skip typing on the phone, build the connection in. Values saved on **Settings** still win:
 
@@ -59,7 +59,7 @@ flutter run --dart-define=SIGNALPOST_API_URL=https://push-sdk.example.com \
   --dart-define=SIGNALPOST_APP_ID=hrms --dart-define=SIGNALPOST_CLIENT_KEY=pk_live_...
 ```
 
-To test against a Mac on the same Wi-Fi (`make run-live`), use `http://<mac-lan-ip>:8081` as the API URL. Debug builds allow plain HTTP on Android (`android/app/src/debug/res/xml/network_security_config.xml`); release builds do not. See "Test on your own phone before AWS" in [docs/integration-guide.md](../../docs/integration-guide.md).
+To test against a Mac on the same Wi-Fi (`make run-live`), use `http://<mac-lan-ip>:8081` as the API URL. Debug builds allow plain HTTP on Android (`android/app/src/debug/res/xml/network_security_config.xml`); release builds do not. Option 1 of the server's [setup guide](https://github.com/getlicensed/signalpost/blob/main/docs/setup-guide.md) walks through it, and "Test on your own phone before AWS" in the [integration guide](https://github.com/getlicensed/signalpost/blob/main/docs/integration-guide.md#test-on-your-own-phone-before-aws) has the server side.
 
 ## 5. Check user and tags
 
@@ -125,9 +125,10 @@ Include the phone model and OS version, the device id from the **Device** tab, t
 
 ## Integration test (developer)
 
-`test/backend_integration_test.dart` drives the SDK's HTTP layer against a running server, without a phone. It registers a device with a token, and an iOS device without one that fetches in-app messages before its token arrives. `test/import_integration_test.dart` imports two subscribers through the API and checks that both kinds of join the server can make (a later token by `PATCH`, and a token match with no old subscription id) keep the imported external id and tags through later updates; run it the same way. Start a local stack on its own database and port (Postgres and LocalStack from `docker compose up`):
+`test/backend_integration_test.dart` drives the SDK's HTTP layer against a running server, without a phone. It registers a device with a token, and an iOS device without one that fetches in-app messages before its token arrives. `test/import_integration_test.dart` imports two subscribers through the API and checks that both kinds of join the server can make (a later token by `PATCH`, and a token match with no old subscription id) keep the imported external id and tags through later updates; run it the same way. Start a local stack on its own database and port. Run the first part in a checkout of the server repo, [getlicensed/signalpost](https://github.com/getlicensed/signalpost), after `make up` started Postgres and LocalStack:
 
 ```sh
+# In the server checkout:
 docker exec signalpost-postgres-1 psql -U signalpost -d postgres -c "CREATE DATABASE signalpost_sdk"
 export SIGNALPOST_DATABASE_URL='postgres://signalpost:signalpost@localhost:55432/signalpost_sdk?sslmode=disable'
 export SIGNALPOST_HTTP_ADDR=127.0.0.1:8093 SIGNALPOST_PROVIDERS=fake
@@ -137,7 +138,7 @@ go build -o /tmp/signalpost ./cmd/signalpost
 /tmp/signalpost migrate && /tmp/signalpost admin-bootstrap sdk-test   # prints the admin key
 /tmp/signalpost api & /tmp/signalpost relay & /tmp/signalpost worker &
 
-cd sdk/flutter
+# In this repo:
 SIGNALPOST_IT_URL=http://127.0.0.1:8093 SIGNALPOST_IT_ADMIN_KEY=ak_live_... flutter test test/backend_integration_test.dart test/import_integration_test.dart
 ```
 

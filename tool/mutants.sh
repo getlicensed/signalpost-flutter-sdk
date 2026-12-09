@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Breaks the SDK one way at a time and checks that the named test fails, then restores the file.
-# Run from sdk/flutter with a clean working tree: tool/mutants.sh
+# Run from the repo root with a clean working tree: tool/mutants.sh
 # Where flutter test cannot run, set PURETEST to the path of sdk-puretest.sh to run the pure-Dart
 # tests on the Dart VM instead, and GROUP=inapp to run only the in-app mutants. SHOW=1 prints the
 # failing assertion of each caught mutant.
