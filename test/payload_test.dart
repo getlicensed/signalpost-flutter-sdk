@@ -240,4 +240,24 @@ void main() {
     });
     expect(n.additionalData, {'id': '5'});
   });
+
+  test(
+    'the server\'s typed-data payloads decode to the original data object',
+    () {
+      const want = {
+        'type': 'leave',
+        'id': 5,
+        'meta': {
+          'a': [1, 2],
+        },
+      };
+      for (final n in [
+        parsePayload(apns('apns_data_json')),
+        parsePayload(fcm('fcm_data_json')),
+        parsePayload(fcm('fcm_sdk_data_json')),
+      ]) {
+        expect(n.additionalData, want);
+      }
+    },
+  );
 }

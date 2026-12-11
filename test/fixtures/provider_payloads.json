@@ -12,6 +12,21 @@
     "signalpost_badge_increment": 2,
     "signalpost_notification_id": "6f1c1f3e-8f0e-4a43-9a2d-4c7f8b1d2e90"
   },
+  "apns_data_json": {
+    "aps": {
+      "alert": {
+        "body": "Approved",
+        "title": "Leave"
+      },
+      "mutable-content": 1,
+      "sound": "default"
+    },
+    "id": "5",
+    "meta": "{\"a\":[1,2]}",
+    "signalpost_data_json": "{\"type\":\"leave\",\"id\":5,\"meta\":{\"a\":[1,2]}}",
+    "signalpost_notification_id": "6f1c1f3e-8f0e-4a43-9a2d-4c7f8b1d2e90",
+    "type": "leave"
+  },
   "apns_silent": {
     "aps": {
       "content-available": 1
@@ -37,6 +52,44 @@
     "signalpost_buttons": "[{\"id\":\"open\",\"text\":\"Open\"},{\"id\":\"later\",\"text\":\"Later\",\"url\":\"hrms://later\"}]",
     "signalpost_notification_id": "6f1c1f3e-8f0e-4a43-9a2d-4c7f8b1d2e90",
     "signalpost_url": "hrms://payslips/2026-11"
+  },
+  "fcm_data_json": {
+    "data": {
+      "id": "5",
+      "meta": "{\"a\":[1,2]}",
+      "signalpost_data_json": "{\"type\":\"leave\",\"id\":5,\"meta\":{\"a\":[1,2]}}",
+      "signalpost_notification_id": "6f1c1f3e-8f0e-4a43-9a2d-4c7f8b1d2e90",
+      "type": "leave"
+    },
+    "notification": {
+      "title": "Leave",
+      "body": "Approved"
+    },
+    "android": {
+      "ttl": "3600s",
+      "priority": "normal",
+      "notification": {
+        "sound": "default"
+      }
+    },
+    "apns": {
+      "headers": {
+        "apns-expiration": "1796292000",
+        "apns-priority": "5",
+        "apns-push-type": "alert"
+      },
+      "payload": {
+        "aps": {
+          "alert": {
+            "title": "Leave",
+            "body": "Approved"
+          },
+          "mutable-content": 1,
+          "sound": "default"
+        }
+      }
+    },
+    "token": "t"
   },
   "fcm_sdk": {
     "data": {
@@ -83,6 +136,40 @@
           "thread-id": "leave"
         },
         "signalpost_badge_increment": 1
+      }
+    },
+    "token": "t"
+  },
+  "fcm_sdk_data_json": {
+    "data": {
+      "id": "5",
+      "meta": "{\"a\":[1,2]}",
+      "signalpost_body": "Approved",
+      "signalpost_data_json": "{\"type\":\"leave\",\"id\":5,\"meta\":{\"a\":[1,2]}}",
+      "signalpost_notification_id": "6f1c1f3e-8f0e-4a43-9a2d-4c7f8b1d2e90",
+      "signalpost_sound": "default",
+      "signalpost_title": "Leave",
+      "type": "leave"
+    },
+    "android": {
+      "ttl": "3600s",
+      "priority": "normal"
+    },
+    "apns": {
+      "headers": {
+        "apns-expiration": "1796292000",
+        "apns-priority": "5",
+        "apns-push-type": "alert"
+      },
+      "payload": {
+        "aps": {
+          "alert": {
+            "title": "Leave",
+            "body": "Approved"
+          },
+          "mutable-content": 1,
+          "sound": "default"
+        }
       }
     },
     "token": "t"
