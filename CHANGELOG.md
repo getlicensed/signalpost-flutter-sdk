@@ -9,6 +9,7 @@ Breaking. The public API now mirrors `onesignal_flutter` 5.5.1 member for member
 - Push subscription: `optedIn` is `bool?`, as in OneSignal.
 - In-app messages: `addTrigger` and `addTriggers` take string values. `paused` is the method `paused(bool)` with `arePaused()`. Every method returns a `Future`. The `triggers` getter is gone. Click events are `SPInAppMessageClickEvent` with `message.messageId` and `result.actionId`, `result.url` and `result.closingMessage`. `addLifecycleListener` and `InAppLifecycleListener` are replaced by `addWillDisplayListener`, `addDidDisplayListener`, `addWillDismissListener` and `addDidDismissListener`. The in-app model classes (`InAppMessage`, `InAppAction` and the rest) are no longer exported.
 - `consentGiven`, `consentRequired` and `Debug.setLogLevel` return a `Future`.
+- `additionalData` keeps JSON types (numbers, booleans, nested objects) when the push carries `signalpost_data_json`, as OneSignal's does.
 - New, unsupported, each a no-op that logs one warning: `Debug.setAlertLevel`, user aliases, email and SMS, `Signalpost.Location` and `Signalpost.LiveActivities`.
 - `loginWithJWT(externalId, jwt)`, deprecated as in OneSignal, works as `login(externalId, userToken: jwt)`.
 - The SDK's own log level is set on the engine, so `Debug.setLogLevel` reaches the SDK in tests that replace the engine.

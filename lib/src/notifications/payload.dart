@@ -25,6 +25,10 @@ abstract final class ReservedKeys {
   /// iOS badge increment, applied by the Notification Service Extension.
   static const badgeIncrement = 'signalpost_badge_increment';
 
+  /// The sender's `data` object as JSON, sent when it holds non-string values that FCM's string-only
+  /// data would otherwise flatten. When present it becomes [SPNotification.additionalData] as is.
+  static const dataJson = 'signalpost_data_json';
+
   static const all = {
     notificationId,
     url,
@@ -41,6 +45,7 @@ abstract final class ReservedKeys {
     visibility,
     groupMessage,
     badgeIncrement,
+    dataJson,
   };
 }
 
@@ -82,7 +87,7 @@ Map<String, dynamic> _apnsJson(Map<Object?, Object?> payload) {
     'contentAvailable': aps['content-available'] == 1 ? true : null,
     'mutableContent': aps['mutable-content'] == 1 ? true : null,
     'sound': _string(aps['sound']),
-    'additionalData': extra.isEmpty ? null : _jsonSafe(extra),
+    'additionalData': _additionalData(userInfo[ReservedKeys.dataJson], extra),
   };
 }
 
@@ -114,7 +119,7 @@ Map<String, dynamic> _fcmJson(Map<Object?, Object?> payload) {
       _ => null,
     },
     'sound': _string(n['sound']) ?? _string(data[ReservedKeys.sound]),
-    'additionalData': extra.isEmpty ? null : _jsonSafe(extra),
+    'additionalData': _additionalData(data[ReservedKeys.dataJson], extra),
     'androidNotificationId': _int(payload['androidNotificationId']),
   };
 }
@@ -124,6 +129,19 @@ List<Map<String, dynamic>>? _buttonsJson(Object? raw) {
   return buttons.isEmpty
       ? null
       : [for (final b in buttons) b.mapRepresentation()];
+}
+
+/// The typed `signalpost_data_json` object when the sender included one, else the plain data keys.
+Object? _additionalData(Object? dataJson, Map<String, Object?> extra) {
+  if (dataJson is String) {
+    try {
+      final decoded = jsonDecode(dataJson);
+      if (decoded is Map) return _jsonSafe(decoded);
+    } on FormatException {
+      // Fall back to the flattened keys below.
+    }
+  }
+  return extra.isEmpty ? null : _jsonSafe(extra);
 }
 
 /// Reads `signalpost_buttons`, given as a JSON string (FCM data is string-only) or a decoded list.

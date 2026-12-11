@@ -203,4 +203,41 @@ void main() {
       ['a', 'c', 'd'],
     );
   });
+
+  test(
+    'typed data in signalpost_data_json becomes additionalData with its types',
+    () {
+      const typed = {
+        'type': 'leave',
+        'id': 5,
+        'urgent': true,
+        'meta': {
+          'a': [1, 2],
+        },
+      };
+      final flattened = <String, Object?>{
+        'type': 'leave',
+        'id': '5',
+        'urgent': 'true',
+        'meta': '{"a":[1,2]}',
+        'signalpost_data_json': jsonEncode(typed),
+        'signalpost_notification_id': id,
+      };
+      for (final n in [
+        parsePayload({'format': 'fcm', 'data': flattened}),
+        parsePayload({'format': 'apns', 'userInfo': flattened}),
+      ]) {
+        expect(n.additionalData, typed);
+        expect(n.additionalData!['id'], isA<int>());
+      }
+    },
+  );
+
+  test('malformed signalpost_data_json falls back to the plain data keys', () {
+    final n = parsePayload({
+      'format': 'fcm',
+      'data': {'id': '5', 'signalpost_data_json': '{not json'},
+    });
+    expect(n.additionalData, {'id': '5'});
+  });
 }

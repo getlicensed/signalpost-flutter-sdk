@@ -123,6 +123,7 @@ The SDK reads these keys from `data`. It removes them from `notification.additio
 | `signalpost_buttons` | JSON array, at most 3: `[{"id":"approve","text":"Approve","url":"hrms://leave/88"}]` | Action buttons. Android adds them when the SDK builds the notification. iOS adds them in the Notification Service Extension, which runs because the server sets `mutable-content` on every visible push. The tapped `id` is `event.result.actionId`, and a button `url` replaces `signalpost_url` for that tap. |
 | `signalpost_group` | String | Android notification group. iOS uses `ios.thread_id` instead. |
 | `signalpost_badge_increment` | Integer, top level of the APNs payload | Badge increment (see "Badge increment"). |
+| `signalpost_data_json` | String (JSON object) | The sender's `data` object with its JSON types, sent by the server's OneSignal-compatible endpoints when `data` holds non-string values. The other data keys then carry those values JSON-encoded as strings. When present and valid, the SDK uses it as `additionalData` instead of the plain keys. |
 | `signalpost_title`, `signalpost_body`, `signalpost_image`, `signalpost_channel`, `signalpost_color`, `signalpost_icon`, `signalpost_large_icon`, `signalpost_sound`, `signalpost_visibility`, `signalpost_group_message` | Strings | Android data-only display keys (above). |
 
 ## Parsed shape
