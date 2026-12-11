@@ -127,25 +127,31 @@ The SDK reads these keys from `data`. It removes them from `notification.additio
 
 ## Parsed shape
 
-Both platforms parse into one `SignalpostNotification`:
+Both platforms parse into one `SPNotification`. Fields not listed are always null.
 
 | Field | iOS source | Android source |
 | --- | --- | --- |
 | `notificationId` | `signalpost_notification_id` | `data.signalpost_notification_id` |
 | `title`, `body` | `aps.alert.title`, `aps.alert.body` (or `aps.alert` as a string body) | `notification.title/body`, else `data.signalpost_title/body` |
 | `subtitle` | `aps.alert.subtitle` | null |
-| `imageUrl` | `image_url` | `notification.image`, else `data.signalpost_image` |
+| `bigPicture` | `image_url` | `notification.image`, else `data.signalpost_image` |
 | `launchUrl` | `signalpost_url`, else `deep_link` | `data.signalpost_url`, else `data.deep_link` |
 | `buttons` | `signalpost_buttons` (each with `id`, `text`, `icon`, `url`) | `data.signalpost_buttons` |
 | `collapseId` | not in the payload | `collapse_key` |
-| `group` | `aps.thread-id` | `data.signalpost_group` |
+| `groupKey` | `aps.thread-id` | `data.signalpost_group` |
+| `groupMessage` | null | `data.signalpost_group_message` |
+| `smallIcon`, `largeIcon`, `smallIconAccentColor` | null | `data.signalpost_icon`, `data.signalpost_large_icon`, `data.signalpost_color` |
+| `lockScreenVisibility` | null | `data.signalpost_visibility`: `public` 1, `private` 0, `secret` -1 |
 | `category` | `aps.category` | null |
 | `badge` | `aps.badge` | null |
+| `badgeIncrement` | `signalpost_badge_increment` | null |
+| `contentAvailable`, `mutableContent` | true when `aps.content-available` or `aps.mutable-content` is 1 | null |
 | `sound` | `aps.sound` | `notification.sound`, else `data.signalpost_sound` |
-| `additionalData` | every top-level key except `aps`, `image_url` and reserved keys | every `data` key except reserved keys |
+| `additionalData` | every top-level key except `aps`, `image_url` and reserved keys; null when none is left | every `data` key except reserved keys; null when none is left |
 | `androidNotificationId` | null | id the notification was shown with |
+| `rawPayload` | the payload map from native code | the payload map from native code |
 
-A payload without `signalpost_notification_id` came from another sender. The SDK still reports it to listeners but never posts an open or a received receipt for it.
+A payload without `signalpost_notification_id` came from another sender. Its `notificationId` is empty. The SDK still reports it to listeners but never posts an open or a received receipt for it.
 
 ## Received receipts
 

@@ -49,7 +49,7 @@ void main() {
         'app_version': '3.4.1',
         'os_version': '15',
         'device_model': 'Google Pixel 8',
-        'sdk_version': '0.4.0',
+        'sdk_version': '0.5.0',
         'notification_permission': 'granted',
         'push_enabled': true,
       });
@@ -244,7 +244,7 @@ void main() {
   test('a click posts one open per notification, even across restarts', () {
     fakeAsync((async) {
       final h = Harness()..init();
-      final clicks = <NotificationClickEvent>[];
+      final clicks = <SPNotificationClickEvent>[];
       h.engine.addClickListener(clicks.add);
       settle(async);
       h.platform.emit(click());
@@ -271,7 +271,7 @@ void main() {
     () {
       fakeAsync((async) {
         final h = Harness()..init();
-        final clicks = <NotificationClickEvent>[];
+        final clicks = <SPNotificationClickEvent>[];
         h.engine.addClickListener(clicks.add);
         settle(async);
         h.platform.emit(click(id: null));
@@ -290,7 +290,7 @@ void main() {
         settle(async);
         h.platform.emit(click(action: 'later'));
         settle(async);
-        final clicks = <NotificationClickEvent>[];
+        final clicks = <SPNotificationClickEvent>[];
         h.engine.addClickListener(clicks.add);
         expect(clicks.single.result.actionId, 'later');
         expect(clicks.single.result.url, 'hrms://x');
@@ -504,8 +504,8 @@ void main() {
       );
       h.platform.permission = PermissionStatus.notDetermined;
       final perms = <bool>[];
-      final subs = <PushSubscriptionChangedState>[];
-      final users = <UserChangedState>[];
+      final subs = <SPPushSubscriptionChangedState>[];
+      final users = <SPUserChangedState>[];
       h.engine.permissionObservers.add(perms.add);
       h.engine.subscriptionObservers.add(subs.add);
       h.engine.userObservers.add(users.add);
@@ -612,8 +612,10 @@ void main() {
     () {
       fakeAsync((async) {
         final h = Harness()..init();
+        Signalpost.engine = h.engine;
+        addTearDown(() => Signalpost.engine = null);
         settle(async);
-        NotificationWillDisplayEvent? seen;
+        SPNotificationWillDisplayEvent? seen;
         h.engine.foregroundListeners.add((e) {
           seen = e;
           e.preventDefault();
@@ -658,7 +660,7 @@ void main() {
   test('the push token is not logged at info level', () {
     fakeAsync((async) {
       final h = Harness();
-      h.engine.log.level = LogLevel.info;
+      h.engine.log.level = SPLogLevel.info;
       h.platform.info = const DeviceInfo(
         platform: 'android',
         provider: 'fcm',

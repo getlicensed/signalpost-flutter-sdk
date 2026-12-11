@@ -7,7 +7,6 @@ import 'package:signalpost_flutter/src/core/log.dart';
 import 'package:signalpost_flutter/src/core/operations.dart';
 import 'package:signalpost_flutter/src/core/storage.dart';
 import 'package:signalpost_flutter/src/inapp/controller.dart';
-import 'package:signalpost_flutter/src/inapp/events.dart';
 import 'package:signalpost_flutter/src/inapp/model.dart';
 
 import 'inapp_support.dart';
@@ -30,7 +29,7 @@ class Rig {
   late final InAppController controller =
       InAppController(
           store: store,
-          log: Log(level: LogLevel.none),
+          log: Log(level: SPLogLevel.none),
           clock: () => now,
           fetch: (etag) async => InAppFetched(served),
           enqueue: (op) async {
@@ -49,13 +48,17 @@ class Rig {
           },
           surface: surface,
         )
-        ..lifecycleListeners.add(
-          InAppLifecycleListener(
-            onWillDisplay: (m) => lifecycle.add('willDisplay ${m.id}'),
-            onDidDisplay: (m) => lifecycle.add('didDisplay ${m.id}'),
-            onWillDismiss: (m) => lifecycle.add('willDismiss ${m.id}'),
-            onDidDismiss: (m) => lifecycle.add('didDismiss ${m.id}'),
-          ),
+        ..willDisplayListeners.add(
+          (e) => lifecycle.add('willDisplay ${e.message.messageId}'),
+        )
+        ..didDisplayListeners.add(
+          (e) => lifecycle.add('didDisplay ${e.message.messageId}'),
+        )
+        ..willDismissListeners.add(
+          (e) => lifecycle.add('willDismiss ${e.message.messageId}'),
+        )
+        ..didDismissListeners.add(
+          (e) => lifecycle.add('didDismiss ${e.message.messageId}'),
         );
 
   List<String> get events => [
@@ -519,14 +522,16 @@ void main() {
         ]);
         final clicks = <String>[];
         r.controller.clickListeners.add(
-          (e) => clicks.add('${e.clickId} ${e.url}'),
+          (e) => clicks.add(
+            '${e.result.actionId} ${e.result.url} ${e.result.closingMessage}',
+          ),
         );
         r.now = r.now.add(const Duration(seconds: 3));
         r.surface.tapButton('buy');
         await idle();
         expect(r.events, ['impression m', 'click m buy']);
         expect(r.ops.last.occurredAt, r.now);
-        expect(clicks, ['buy https://example.com/buy']);
+        expect(clicks, ['buy https://example.com/buy true']);
         expect(r.calls, ['app https://example.com/buy']);
         expect(r.surface.current, isNull);
         expect(r.lifecycle.skip(2), ['willDismiss m', 'didDismiss m']);
@@ -573,7 +578,7 @@ void main() {
 
         final claimed = await showing([link]);
         final routed = <String?>[];
-        claimed.controller.clickListeners.add((e) => routed.add(e.url));
+        claimed.controller.clickListeners.add((e) => routed.add(e.result.url));
         claimed.surface.tapButton('go');
         await idle();
         expect(routed, ['hrms://leave/88']);

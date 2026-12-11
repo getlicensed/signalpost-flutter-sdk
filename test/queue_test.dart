@@ -23,7 +23,7 @@ void main() {
 
   OperationQueue build() => OperationQueue(
     store: store,
-    log: Log(level: LogLevel.none),
+    log: Log(level: SPLogLevel.none),
     random: MaxRandom(),
     run: (op) async {
       ran.add(label(op));

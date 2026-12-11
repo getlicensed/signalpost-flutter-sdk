@@ -85,8 +85,11 @@ class InAppController {
   final OpenUrl openUrl;
   InAppSurface surface;
 
-  final clickListeners = <void Function(InAppMessageClickEvent)>[];
-  final lifecycleListeners = <InAppLifecycleListener>[];
+  final clickListeners = <OnClickInAppMessageListener>[];
+  final willDisplayListeners = <OnWillDisplayInAppMessageListener>[];
+  final didDisplayListeners = <OnDidDisplayInAppMessageListener>[];
+  final willDismissListeners = <OnWillDismissInAppMessageListener>[];
+  final didDismissListeners = <OnDidDismissInAppMessageListener>[];
 
   final ledger = ShowLedger();
   final Map<String, Object> _triggers = {};
@@ -278,7 +281,10 @@ class InAppController {
         'treating it as gone',
       );
       _showing = null;
-      _notify((l) => l.onDidDismiss?.call(shown));
+      _notify(
+        didDismissListeners,
+        SPInAppMessageDidDismissEvent(_event(shown)),
+      );
       appOpen |= _deferredAppOpen;
       events = {...events, ..._deferredEvents};
       _deferredAppOpen = false;
@@ -310,7 +316,7 @@ class InAppController {
     _showing = m;
     _settled = false;
     _presenting = true;
-    _notify((l) => l.onWillDisplay?.call(m));
+    _notify(willDisplayListeners, SPInAppMessageWillDisplayEvent(_event(m)));
     var shown = false;
     try {
       shown = await surface.show(
@@ -346,7 +352,7 @@ class InAppController {
         occurredAt: at,
       ),
     );
-    _notify((l) => l.onDidDisplay?.call(m));
+    _notify(didDisplayListeners, SPInAppMessageDidDisplayEvent(_event(m)));
   }
 
   /// After the surface could not show a message. An app_open check, including one that waited
@@ -395,7 +401,18 @@ class InAppController {
         occurredAt: clock(),
       ),
     );
-    final event = InAppMessageClickEvent(m, id, action);
+    final event = SPInAppMessageClickEvent({
+      ..._event(m),
+      'result': {
+        'action_id': id,
+        'url': switch (action) {
+          UrlAction(:final url) => url.toString(),
+          DeepLinkAction(:final url) => url,
+          _ => null,
+        },
+        'closing_message': true,
+      },
+    });
     for (final l in List.of(clickListeners)) {
       _call('in-app click listener', () => l(event));
     }
@@ -450,14 +467,14 @@ class InAppController {
         ),
       );
     }
-    _notify((l) => l.onWillDismiss?.call(m));
+    _notify(willDismissListeners, SPInAppMessageWillDismissEvent(_event(m)));
     try {
       await surface.hide();
     } on Object catch (e) {
       log.error('In-app message ${m.id} failed to hide: $e');
     }
     _showing = null;
-    _notify((l) => l.onDidDismiss?.call(m));
+    _notify(didDismissListeners, SPInAppMessageDidDismissEvent(_event(m)));
     final appOpen = _deferredAppOpen;
     final events = Set.of(_deferredEvents);
     _deferredAppOpen = false;
@@ -465,9 +482,13 @@ class InAppController {
     _evaluate(appOpen: appOpen, events: events);
   }
 
-  void _notify(void Function(InAppLifecycleListener l) call) {
-    for (final l in List.of(lifecycleListeners)) {
-      _call('in-app lifecycle listener', () => call(l));
+  static Map<String, dynamic> _event(InAppMessage m) => {
+    'message': {'message_id': m.id},
+  };
+
+  void _notify<E>(List<void Function(E)> listeners, E event) {
+    for (final l in List.of(listeners)) {
+      _call('in-app lifecycle listener', () => l(event));
     }
   }
 

@@ -50,14 +50,14 @@ void main() {
     expect(n.title, 'Payslip ready');
     expect(n.subtitle, 'November');
     expect(n.body, 'Tap to view');
-    expect(n.imageUrl, 'https://cdn.example.com/p.png');
+    expect(n.bigPicture, 'https://cdn.example.com/p.png');
     expect(n.launchUrl, 'hrms://payslips/2026-11');
-    expect(n.group, 'payroll');
+    expect(n.groupKey, 'payroll');
     expect(n.category, 'payslip');
     expect(n.badge, 3);
     expect(n.sound, 'default');
     expect(n.additionalData, {'payslip_id': '88'});
-    expect(n.buttons.map((b) => [b.id, b.text, b.url]), [
+    expect(n.buttons!.map((b) => [b.id, b.text, b.url]), [
       ['open', 'Open', null],
       ['later', 'Later', 'hrms://later'],
     ]);
@@ -69,14 +69,14 @@ void main() {
     expect(n.title, 'Payslip ready');
     expect(n.subtitle, isNull);
     expect(n.body, 'Tap to view');
-    expect(n.imageUrl, 'https://cdn.example.com/p.png');
+    expect(n.bigPicture, 'https://cdn.example.com/p.png');
     expect(n.launchUrl, 'hrms://payslips/2026-11');
     expect(n.collapseId, 'payslip');
-    expect(n.group, 'payroll');
+    expect(n.groupKey, 'payroll');
     expect(n.sound, 'default');
     expect(n.androidNotificationId, 42);
     expect(n.additionalData, {'payslip_id': '88'});
-    expect(n.buttons.map((b) => b.id), ['open', 'later']);
+    expect(n.buttons!.map((b) => b.id), ['open', 'later']);
   });
 
   test('silent pushes keep their data and have no text', () {
@@ -96,15 +96,15 @@ void main() {
     'parses the data-only message the Go FCM provider renders in sdk mode',
     () {
       final n = parsePayload(fcm('fcm_sdk'));
-      expect(n.rawPayload['notification'], isNull);
+      expect(n.rawPayload!['notification'], isNull);
       expect(n.notificationId, id);
       expect(
         [
           n.title,
           n.body,
-          n.imageUrl,
+          n.bigPicture,
           n.sound,
-          n.group,
+          n.groupKey,
           n.launchUrl,
           n.collapseId,
         ],
@@ -118,7 +118,7 @@ void main() {
           'leave-88',
         ],
       );
-      expect(n.buttons.map((b) => [b.id, b.text, b.icon, b.url]), [
+      expect(n.buttons!.map((b) => [b.id, b.text, b.icon, b.url]), [
         ['view', 'View', 'eye', 'hrms://leave/88/details'],
         ['dismiss', 'Dismiss', null, null],
       ]);
@@ -135,6 +135,7 @@ void main() {
       [id, 'Inbox', '2 new messages'],
     );
     expect(n.badge, isNull, reason: 'the push sets no absolute badge');
+    expect(n.badgeIncrement, 2);
     expect(n.additionalData, {'k': 'v'});
   });
 
@@ -158,8 +159,13 @@ void main() {
     expect(n.body, 'Hello');
     expect(
       n.notificationId,
-      isNull,
+      isEmpty,
       reason: 'pushes from other senders have no id',
+    );
+    expect(
+      n.additionalData,
+      isNull,
+      reason: 'a push without custom keys has no additional data',
     );
   });
 

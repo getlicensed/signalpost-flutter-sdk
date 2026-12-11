@@ -3,7 +3,7 @@ import 'dart:math';
 
 import '../api/api.dart';
 import '../inapp/controller.dart';
-import '../notifications/events.dart';
+import '../notifications/notification.dart';
 import '../notifications/payload.dart';
 import '../platform/platform.dart';
 import 'log.dart';
@@ -13,7 +13,7 @@ import 'state.dart';
 import 'storage.dart';
 import 'tracking.dart';
 
-const sdkVersion = '0.4.0';
+const sdkVersion = '0.5.0';
 
 typedef ApiFactory = SignalpostApi Function(String apiUrl, String clientKey);
 typedef Clock = DateTime Function();
@@ -85,13 +85,13 @@ class SignalpostEngine {
   bool _consentGiven = false;
 
   final permissionObservers = <void Function(bool granted)>[];
-  final subscriptionObservers = <void Function(PushSubscriptionChangedState)>[];
-  final userObservers = <void Function(UserChangedState)>[];
-  final clickListeners = <void Function(NotificationClickEvent)>[];
-  final foregroundListeners = <void Function(NotificationWillDisplayEvent)>[];
-  final receivedListeners = <void Function(SignalpostNotification)>[];
+  final subscriptionObservers = <OnPushSubscriptionChangeObserver>[];
+  final userObservers = <OnUserChangeObserver>[];
+  final clickListeners = <OnNotificationClickListener>[];
+  final foregroundListeners = <OnNotificationWillDisplayListener>[];
+  final receivedListeners = <void Function(SPNotification)>[];
   final userTokenInvalidatedListeners = <void Function(String externalId)>[];
-  final List<NotificationClickEvent> _unclaimedClicks = [];
+  final List<SPNotificationClickEvent> _unclaimedClicks = [];
 
   // Consent.
 
@@ -439,7 +439,8 @@ class SignalpostEngine {
 
   // Push subscription.
 
-  PushSubscriptionState get subscription => _subscriptionSnapshot();
+  SPPushSubscriptionState get subscription =>
+      SPPushSubscriptionState(_subscriptionSnapshot());
 
   Future<void> optIn() => _whenReady('optIn', () async {
     final previous = _subscriptionSnapshot();
@@ -505,7 +506,7 @@ class SignalpostEngine {
     () => platform.removeGroupedNotifications(group),
   );
 
-  void addClickListener(void Function(NotificationClickEvent) listener) {
+  void addClickListener(OnNotificationClickListener listener) {
     clickListeners.add(listener);
     if (clickListeners.length == 1 && _unclaimedClicks.isNotEmpty) {
       final waiting = List.of(_unclaimedClicks);
@@ -566,44 +567,67 @@ class SignalpostEngine {
           case PermissionEvent(:final permission):
             await _setPermission(permission);
           case ForegroundEvent(:final handle, :final payload):
-            await _onForeground(handle, parsePayload(payload));
+            await _onForeground(handle, notificationJson(payload));
           case ReceivedEvent(:final payload):
             final n = parsePayload(payload);
             for (final l in List.of(receivedListeners)) {
               _call('received listener', () => l(n));
             }
           case ClickEvent(:final payload, :final actionId):
-            await _onClick(parsePayload(payload), actionId);
+            await _onClick(notificationJson(payload), actionId);
         }
       }),
     );
   }
 
-  Future<void> _onForeground(String handle, SignalpostNotification n) async {
-    final event = NotificationWillDisplayEvent(
-      n,
-      () => _native('display', () => platform.displayNotification(handle)),
-    );
+  /// The id of the will-display event being dispatched, and whether a listener held it back.
+  String? _displaying;
+  bool _displayPrevented = false;
+
+  /// Native handles of foreground notifications a listener held back, by notification id.
+  final _held = <String, String>{};
+
+  Future<void> _onForeground(String handle, Map<String, dynamic> json) async {
+    final id = json['notificationId'] as String? ?? handle;
+    final event = SPNotificationWillDisplayEvent({
+      'notification': {...json, 'notificationId': id},
+    });
+    _displaying = id;
+    _displayPrevented = false;
     for (final l in List.of(foregroundListeners)) {
       _call('foreground listener', () => l(event));
     }
-    await platform.completeForegroundDisplay(handle, display: !event.prevented);
+    final prevented = _displayPrevented;
+    _displaying = null;
+    if (prevented) _held[id] = handle;
+    await platform.completeForegroundDisplay(handle, display: !prevented);
   }
 
-  Future<void> _onClick(SignalpostNotification n, String? actionId) async {
+  /// Holds back the foreground notification [notificationId]. Works only from a will-display
+  /// listener, while the SDK waits for its answer.
+  void preventDefault(String notificationId) {
+    if (notificationId == _displaying) _displayPrevented = true;
+  }
+
+  /// Shows a foreground notification that [preventDefault] held back.
+  Future<void> displayNotification(String notificationId) async {
+    final handle = _held.remove(notificationId);
+    if (handle == null) return;
+    await _native('display', () => platform.displayNotification(handle));
+  }
+
+  Future<void> _onClick(Map<String, dynamic> json, String? actionId) async {
+    final n = SPNotification(json);
     final id = n.notificationId;
-    if (id != null && opened.claim(id)) {
+    if (id.isNotEmpty && opened.claim(id)) {
       await store.write(OpenedNotifications.storageKey, opened.encode());
       await queue.enqueue(ReportOpen(notificationId: id, openedAt: _clock()));
     }
-    final button = n.buttons.where((b) => b.id == actionId).firstOrNull;
-    final event = NotificationClickEvent(
-      n,
-      NotificationClickResult(
-        actionId: actionId,
-        url: button?.url ?? n.launchUrl,
-      ),
-    );
+    final button = n.buttons?.where((b) => b.id == actionId).firstOrNull;
+    final event = SPNotificationClickEvent({
+      'notification': json,
+      'result': {'action_id': actionId, 'url': button?.url ?? n.launchUrl},
+    });
     if (clickListeners.isEmpty) {
       _unclaimedClicks.add(event);
     } else {
@@ -611,7 +635,7 @@ class SignalpostEngine {
     }
   }
 
-  void _dispatchClick(NotificationClickEvent event) {
+  void _dispatchClick(SPNotificationClickEvent event) {
     for (final l in List.of(clickListeners)) {
       _call('click listener', () => l(event));
     }
@@ -873,32 +897,36 @@ class SignalpostEngine {
     await _setPermission(await platform.getPermission());
   }
 
-  PushSubscriptionState _subscriptionSnapshot() => PushSubscriptionState(
-    id: state.deviceId,
-    token: state.token,
-    optedIn: state.optedIn,
-  );
+  Map<String, dynamic> _subscriptionSnapshot() => {
+    'id': state.deviceId,
+    'token': state.token,
+    'optedIn': state.optedIn,
+  };
 
-  void _notifySubscription(PushSubscriptionState previous) {
+  void _notifySubscription(Map<String, dynamic> previous) {
     final current = _subscriptionSnapshot();
-    if (current == previous) return;
-    final change = PushSubscriptionChangedState(previous, current);
+    if (_sameJson(current, previous)) return;
+    final change = SPPushSubscriptionChangedState({
+      'previous': previous,
+      'current': current,
+    });
     for (final o in List.of(subscriptionObservers)) {
       _call('subscription observer', () => o(change));
     }
   }
 
-  UserState? _lastUser;
+  Map<String, dynamic>? _lastUser;
 
   void _notifyUser() {
-    final current = UserState(
-      externalId: state.externalId,
-      deviceId: state.deviceId,
-    );
-    if (current == _lastUser) return;
+    final current = {
+      'signalpostId': state.deviceId,
+      'externalId': state.externalId,
+    };
+    if (_sameJson(current, _lastUser)) return;
     _lastUser = current;
+    final change = SPUserChangedState({'current': current});
     for (final o in List.of(userObservers)) {
-      _call('user observer', () => o(UserChangedState(current)));
+      _call('user observer', () => o(change));
     }
   }
 

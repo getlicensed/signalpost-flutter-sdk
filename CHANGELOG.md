@@ -1,3 +1,18 @@
+## 0.5.0
+
+Breaking. The public API now mirrors `onesignal_flutter` 5.5.1 member for member, with `OneSignal` renamed `Signalpost` and the `OS` type prefix renamed `SP`. Moving an app from OneSignal is the import, those two renames, and `clientKey:` on `initialize`. "Migrating from OneSignal" in the README lists every difference. There is no compatibility layer for 0.4.0 names.
+
+- `Signalpost.initialize(appId, {required clientKey, apiUrl})`. The app id is positional, and `apiUrl` defaults to `https://signalpost.get-licensed.co.uk`.
+- Types: `LogLevel` is `SPLogLevel`. `SignalpostNotification` is `SPNotification`, with OneSignal's field names: `imageUrl` is `bigPicture`, `group` is `groupKey`, `buttons` is a nullable list of `SPActionButton`, and `additionalData` is null when the push has no custom keys. `NotificationClickEvent`, `NotificationWillDisplayEvent`, `PushSubscriptionState`, `UserState` and their changed states are `SP...` classes with a JSON map constructor and `jsonRepresentation()`. `SPUserState.signalpostId` replaces `deviceId`.
+- Notifications: `requestPermission(bool fallbackToSettings)` is positional. `canRequestPermission()` is `canRequest()`. `permissionStatus` is `permissionNative()`, returning `SPNotificationPermission`. Provisional permission is `registerForProvisionalAuthorization(bool)`. New `preventDefault(id)` and `displayNotification(id)`.
+- User: `addTag` is `addTagWithKey`, and tag values may be any object, stored as `toString()`. `getExternalId()` is now async. New `getSignalpostId()` and `trackEvent(name, [properties])`, which records a custom event and drops `properties`.
+- Push subscription: `optedIn` is `bool?`, as in OneSignal.
+- In-app messages: `addTrigger` and `addTriggers` take string values. `paused` is the method `paused(bool)` with `arePaused()`. Every method returns a `Future`. The `triggers` getter is gone. Click events are `SPInAppMessageClickEvent` with `message.messageId` and `result.actionId`, `result.url` and `result.closingMessage`. `addLifecycleListener` and `InAppLifecycleListener` are replaced by `addWillDisplayListener`, `addDidDisplayListener`, `addWillDismissListener` and `addDidDismissListener`. The in-app model classes (`InAppMessage`, `InAppAction` and the rest) are no longer exported.
+- `consentGiven`, `consentRequired` and `Debug.setLogLevel` return a `Future`.
+- New, unsupported, each a no-op that logs one warning: `Debug.setAlertLevel`, user aliases, email and SMS, `Signalpost.Location` and `Signalpost.LiveActivities`.
+- `loginWithJWT(externalId, jwt)`, deprecated as in OneSignal, works as `login(externalId, userToken: jwt)`.
+- The SDK's own log level is set on the engine, so `Debug.setLogLevel` reaches the SDK in tests that replace the engine.
+
 ## 0.4.0
 
 - Identity verification. `Signalpost.login(externalId, userToken: ...)` and `Signalpost.updateUserToken` take a token minted by your backend, which the SDK sends as `Authorization-User: Bearer <token>` on every request while the user is logged in. The token is stored with the rest of the SDK state and never logged.

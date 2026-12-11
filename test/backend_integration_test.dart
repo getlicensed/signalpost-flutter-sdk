@@ -91,7 +91,7 @@ void main() {
         platform: p,
         store: store,
         log: Log(
-          level: LogLevel.verbose,
+          level: SPLogLevel.verbose,
           sink: (l, m) => logs.add('${l.name} $m'),
         ),
         apiFactory: (url, key) => SignalpostApi(baseUrl: url, clientKey: key),
@@ -277,7 +277,7 @@ void main() {
         platform: p,
         store: MemoryStore(),
         log: Log(
-          level: LogLevel.verbose,
+          level: SPLogLevel.verbose,
           sink: (l, m) => logs.add('${l.name} $m'),
         ),
         apiFactory: (url, key) => SignalpostApi(baseUrl: url, clientKey: key),

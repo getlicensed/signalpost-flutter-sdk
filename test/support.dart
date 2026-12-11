@@ -193,7 +193,10 @@ class Harness {
   late final engine = SignalpostEngine(
     platform: platform,
     store: store,
-    log: Log(level: LogLevel.verbose, sink: (l, m) => logs.add('${l.name} $m')),
+    log: Log(
+      level: SPLogLevel.verbose,
+      sink: (l, m) => logs.add('${l.name} $m'),
+    ),
     apiFactory: (url, key) =>
         SignalpostApi(baseUrl: url, clientKey: key, client: server.client),
     clock: () => now,

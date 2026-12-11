@@ -1,6 +1,6 @@
 name: signalpost_flutter
 description: Push notifications, in-app messages, tags, sessions and outcomes for Flutter apps on Signalpost.
-version: 0.4.0
+version: 0.5.0
 publish_to: none
 
 environment:

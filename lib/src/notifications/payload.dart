@@ -1,6 +1,8 @@
 import 'dart:convert';
 
-/// Data keys the SDK reads and removes from [SignalpostNotification.additionalData]. See PAYLOAD.md.
+import 'notification.dart';
+
+/// Data keys the SDK reads and removes from [SPNotification.additionalData]. See PAYLOAD.md.
 abstract final class ReservedKeys {
   static const notificationId = 'signalpost_notification_id';
   static const url = 'signalpost_url';
@@ -42,105 +44,18 @@ abstract final class ReservedKeys {
   };
 }
 
-class NotificationButton {
-  const NotificationButton({
-    required this.id,
-    required this.text,
-    this.icon,
-    this.url,
-  });
+/// Parses a native payload map (CHANNEL.md `Payload`) into an [SPNotification].
+SPNotification parsePayload(Map<Object?, Object?> payload) =>
+    SPNotification(notificationJson(payload));
 
-  final String id;
-  final String text;
-
-  /// An Android drawable name or an iOS SF Symbol name.
-  final String? icon;
-  final String? url;
-
-  @override
-  String toString() =>
-      'NotificationButton($id, $text${url == null ? '' : ', $url'})';
-}
-
-/// A push as the app sees it, the same on iOS and Android.
-class SignalpostNotification {
-  const SignalpostNotification({
-    required this.rawPayload,
-    this.notificationId,
-    this.title,
-    this.subtitle,
-    this.body,
-    this.imageUrl,
-    this.launchUrl,
-    this.buttons = const [],
-    this.collapseId,
-    this.group,
-    this.category,
-    this.badge,
-    this.sound,
-    this.additionalData = const {},
-    this.androidNotificationId,
-    Future<void> Function()? onDisplay,
-  }) : _onDisplay = onDisplay;
-
-  /// Signalpost's notification id, or null for a push from another sender.
-  final String? notificationId;
-  final String? title;
-  final String? subtitle;
-  final String? body;
-  final String? imageUrl;
-  final String? launchUrl;
-  final List<NotificationButton> buttons;
-  final String? collapseId;
-  final String? group;
-  final String? category;
-  final int? badge;
-  final String? sound;
-
-  /// Your own `data` keys, without the SDK's reserved keys.
-  final Map<String, Object?> additionalData;
-  final int? androidNotificationId;
-  final Map<Object?, Object?> rawPayload;
-  final Future<void> Function()? _onDisplay;
-
-  /// Shows a foreground notification after a will-display listener called `preventDefault()`.
-  /// Does nothing for notifications that did not come from a will-display event.
-  Future<void> display() => _onDisplay?.call() ?? Future.value();
-
-  /// A copy whose [display] runs [onDisplay].
-  SignalpostNotification withDisplay(Future<void> Function() onDisplay) =>
-      SignalpostNotification(
-        rawPayload: rawPayload,
-        notificationId: notificationId,
-        title: title,
-        subtitle: subtitle,
-        body: body,
-        imageUrl: imageUrl,
-        launchUrl: launchUrl,
-        buttons: buttons,
-        collapseId: collapseId,
-        group: group,
-        category: category,
-        badge: badge,
-        sound: sound,
-        additionalData: additionalData,
-        androidNotificationId: androidNotificationId,
-        onDisplay: onDisplay,
-      );
-
-  @override
-  String toString() =>
-      'SignalpostNotification($notificationId, "$title", "$body")';
-}
-
-/// Parses a native payload map (CHANNEL.md `Payload`) into a [SignalpostNotification].
-SignalpostNotification parsePayload(Map<Object?, Object?> payload) =>
+/// The [SPNotification] constructor's map for a native payload map (CHANNEL.md `Payload`).
+Map<String, dynamic> notificationJson(Map<Object?, Object?> payload) =>
     switch (payload['format']) {
-      'apns' => _parseApns(payload),
-      _ => _parseFcm(payload),
+      'apns' => _apnsJson(payload),
+      _ => _fcmJson(payload),
     };
 
-SignalpostNotification _parseApns(Map<Object?, Object?> payload) {
+Map<String, dynamic> _apnsJson(Map<Object?, Object?> payload) {
   final userInfo = _stringKeyed(payload['userInfo']);
   final aps = _stringKeyed(userInfo['aps']);
   final alert = aps['alert'];
@@ -149,53 +64,71 @@ SignalpostNotification _parseApns(Map<Object?, Object?> payload) {
     ..remove('aps')
     ..remove('image_url')
     ..removeWhere((k, _) => ReservedKeys.all.contains(k));
-  return SignalpostNotification(
-    rawPayload: payload,
-    notificationId: _string(userInfo[ReservedKeys.notificationId]),
-    title: _string(alertMap['title']),
-    subtitle: _string(alertMap['subtitle']),
-    body: alert is String ? alert : _string(alertMap['body']),
-    imageUrl: _string(userInfo['image_url']),
-    launchUrl:
+  return {
+    'rawPayload': _jsonSafe(payload),
+    'notificationId': _string(userInfo[ReservedKeys.notificationId]),
+    'title': _string(alertMap['title']),
+    'subtitle': _string(alertMap['subtitle']),
+    'body': alert is String ? alert : _string(alertMap['body']),
+    'bigPicture': _string(userInfo['image_url']),
+    'launchUrl':
         _string(userInfo[ReservedKeys.url]) ??
         _string(userInfo[ReservedKeys.consoleDeepLink]),
-    buttons: parseButtons(userInfo[ReservedKeys.buttons]),
-    group: _string(aps['thread-id']),
-    category: _string(aps['category']),
-    badge: aps['badge'] is num ? (aps['badge'] as num).toInt() : null,
-    sound: _string(aps['sound']),
-    additionalData: extra,
-  );
+    'buttons': _buttonsJson(userInfo[ReservedKeys.buttons]),
+    'groupKey': _string(aps['thread-id']),
+    'category': _string(aps['category']),
+    'badge': _int(aps['badge']),
+    'badgeIncrement': _int(userInfo[ReservedKeys.badgeIncrement]),
+    'contentAvailable': aps['content-available'] == 1 ? true : null,
+    'mutableContent': aps['mutable-content'] == 1 ? true : null,
+    'sound': _string(aps['sound']),
+    'additionalData': extra.isEmpty ? null : _jsonSafe(extra),
+  };
 }
 
-SignalpostNotification _parseFcm(Map<Object?, Object?> payload) {
+Map<String, dynamic> _fcmJson(Map<Object?, Object?> payload) {
   final data = _stringKeyed(payload['data']);
   final n = _stringKeyed(payload['notification']);
   final extra = Map.of(data)
     ..removeWhere((k, _) => ReservedKeys.all.contains(k));
-  return SignalpostNotification(
-    rawPayload: payload,
-    notificationId: _string(data[ReservedKeys.notificationId]),
-    title: _string(n['title']) ?? _string(data[ReservedKeys.title]),
-    body: _string(n['body']) ?? _string(data[ReservedKeys.body]),
-    imageUrl: _string(n['image']) ?? _string(data[ReservedKeys.image]),
-    launchUrl:
+  return {
+    'rawPayload': _jsonSafe(payload),
+    'notificationId': _string(data[ReservedKeys.notificationId]),
+    'title': _string(n['title']) ?? _string(data[ReservedKeys.title]),
+    'body': _string(n['body']) ?? _string(data[ReservedKeys.body]),
+    'bigPicture': _string(n['image']) ?? _string(data[ReservedKeys.image]),
+    'launchUrl':
         _string(data[ReservedKeys.url]) ??
         _string(data[ReservedKeys.consoleDeepLink]),
-    buttons: parseButtons(data[ReservedKeys.buttons]),
-    collapseId: _string(payload['collapseKey']),
-    group: _string(data[ReservedKeys.group]),
-    sound: _string(n['sound']) ?? _string(data[ReservedKeys.sound]),
-    additionalData: extra,
-    androidNotificationId: payload['androidNotificationId'] is num
-        ? (payload['androidNotificationId'] as num).toInt()
-        : null,
-  );
+    'buttons': _buttonsJson(data[ReservedKeys.buttons]),
+    'collapseId': _string(payload['collapseKey']),
+    'groupKey': _string(data[ReservedKeys.group]),
+    'groupMessage': _string(data[ReservedKeys.groupMessage]),
+    'smallIcon': _string(data[ReservedKeys.icon]),
+    'largeIcon': _string(data[ReservedKeys.largeIcon]),
+    'smallIconAccentColor': _string(data[ReservedKeys.color]),
+    'lockScreenVisibility': switch (data[ReservedKeys.visibility]) {
+      'public' => 1,
+      'private' => 0,
+      'secret' => -1,
+      _ => null,
+    },
+    'sound': _string(n['sound']) ?? _string(data[ReservedKeys.sound]),
+    'additionalData': extra.isEmpty ? null : _jsonSafe(extra),
+    'androidNotificationId': _int(payload['androidNotificationId']),
+  };
+}
+
+List<Map<String, dynamic>>? _buttonsJson(Object? raw) {
+  final buttons = parseButtons(raw);
+  return buttons.isEmpty
+      ? null
+      : [for (final b in buttons) b.mapRepresentation()];
 }
 
 /// Reads `signalpost_buttons`, given as a JSON string (FCM data is string-only) or a decoded list.
 /// Malformed entries are skipped; at most three buttons are kept.
-List<NotificationButton> parseButtons(Object? raw) {
+List<SPActionButton> parseButtons(Object? raw) {
   Object? decoded = raw;
   if (raw is String) {
     try {
@@ -205,14 +138,14 @@ List<NotificationButton> parseButtons(Object? raw) {
     }
   }
   if (decoded is! List) return const [];
-  final out = <NotificationButton>[];
+  final out = <SPActionButton>[];
   for (final item in decoded) {
     final m = _stringKeyed(item);
     final id = _string(m['id']);
     final text = _string(m['text']);
     if (id == null || text == null) continue;
     out.add(
-      NotificationButton(
+      SPActionButton(
         id: id,
         text: text,
         icon: _string(m['icon']),
@@ -229,3 +162,18 @@ Map<String, Object?> _stringKeyed(Object? v) => v is Map
     : const {};
 
 String? _string(Object? v) => v is String && v.isNotEmpty ? v : null;
+
+int? _int(Object? v) => switch (v) {
+  final num n => n.toInt(),
+  final String s => int.tryParse(s),
+  _ => null,
+};
+
+/// A copy with string keys all the way down, as `jsonEncode` and `Map<String, dynamic>` need.
+Object? _jsonSafe(Object? v) => switch (v) {
+  final Map m => <String, dynamic>{
+    for (final e in m.entries) e.key.toString(): _jsonSafe(e.value),
+  },
+  final List l => [for (final x in l) _jsonSafe(x)],
+  _ => v,
+};

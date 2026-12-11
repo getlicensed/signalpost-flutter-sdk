@@ -32,7 +32,7 @@ dependencies:
   signalpost_flutter:
     git:
       url: git@github.com:getlicensed/signalpost-flutter-sdk.git
-      ref: v0.4.0
+      ref: v0.5.0
 ```
 
 Then run `flutter pub get`. Commit the `pubspec.lock` it writes, so every build uses the same commit.
@@ -231,12 +231,8 @@ The script edits the built copy of `Info.plist`, so the source file stays unchan
 
    Future<void> main() async {
      WidgetsFlutterBinding.ensureInitialized();
-     Signalpost.Debug.setLogLevel(LogLevel.warn);
-     await Signalpost.initialize(
-       appId: 'hrms',
-       clientKey: 'pk_live_...',
-       apiUrl: 'https://push-sdk.example.com',
-     );
+     Signalpost.Debug.setLogLevel(SPLogLevel.warn);
+     await Signalpost.initialize('hrms', clientKey: 'pk_live_...');
      Signalpost.Notifications.addClickListener((event) {
        final link = event.result.url; // the push's url, or the tapped button's url
        // Route to `link` here. The SDK does not open it.
@@ -249,7 +245,7 @@ The script edits the built copy of `Info.plist`, so the source file stays unchan
 
    ```dart
    Future<void> onSignedIn(String employeeId) async {
-     await Signalpost.Notifications.requestPermission(fallbackToSettings: true);
+     await Signalpost.Notifications.requestPermission(true); // true: open Settings if the prompt can no longer show
      await Signalpost.login(employeeId); // the id your backend sends to, such as 'emp_1042'
    }
 
@@ -258,7 +254,7 @@ The script edits the built copy of `Info.plist`, so the source file stays unchan
 
 4. Run the app on a phone. Send a test push to the user from the console: **Messages**, **Push**, **New push**, then **Send to specific users**.
 
-Set `apiUrl` to the public SDK endpoint, not the internal host. Put only the client key in the app. A server key (`sk_...`) can send pushes to every user, so it must stay on your servers. `initialize` refuses any key that does not start with `pk_`.
+`apiUrl` defaults to the production server, `https://signalpost.get-licensed.co.uk`. Pass `apiUrl:` to point a build at another server, using its public SDK endpoint, not the internal host. Put only the client key in the app. A server key (`sk_...`) can send pushes to every user, so it must stay on your servers. `initialize` refuses any key that does not start with `pk_`.
 
 Every call is safe before `initialize` finishes, and no call throws into your app. To keep the client key out of source control, pass it with `--dart-define` and read it with `String.fromEnvironment`. It is not a secret, so a constant in the code is fine too.
 
@@ -295,12 +291,12 @@ Tags are key and value pairs on the device. Operators target them in the console
 
 ```dart
 await Signalpost.User.addTags({'department': 'finance', 'role': 'manager'});
-await Signalpost.User.addTag('shift', 'night');
+await Signalpost.User.addTagWithKey('shift', 'night');
 await Signalpost.User.removeTag('shift');
 final tags = await Signalpost.User.getTags();
 ```
 
-Keys match `^[a-z][a-z0-9_]{0,63}$`. Values are at most 256 characters. A device holds at most 50 tags. The SDK logs and skips an invalid tag. Rapid changes go to the server as one update. Tags stay on the device after `logout`.
+Keys match `^[a-z][a-z0-9_]{0,63}$`. Values are stored as their `toString()` and are at most 256 characters. A device holds at most 50 tags. The SDK logs and skips an invalid tag. Rapid changes go to the server as one update. Tags stay on the device after `logout`.
 
 ## Notification listeners and deep links
 
@@ -321,7 +317,7 @@ void listenForNotifications() {
   });
 
   Signalpost.Notifications.addForegroundWillDisplayListener((event) {
-    if (chatScreenOpen && event.notification.additionalData['type'] == 'chat') {
+    if (chatScreenOpen && event.notification.additionalData?['type'] == 'chat') {
       event.preventDefault(); // hold it back; call event.notification.display() to show it later
     }
   });
@@ -330,9 +326,10 @@ void listenForNotifications() {
 
 - `event.result.url` is the tapped button's `url`, else the push's `url` (the `signalpost_url` data key). `event.result.actionId` is the button id, or null for a tap on the body.
 - Add the click listener before `runApp`. The tap that launched the app is held until the first click listener is added.
-- `event.notification.additionalData` holds the custom `data` keys of the send.
+- `event.notification.additionalData` holds the custom `data` keys of the send, without the SDK's reserved `signalpost_*` keys. It is null when the send had none.
+- `event.notification` also carries `title`, `body`, `subtitle`, `launchUrl`, `bigPicture` (the image), `buttons`, `groupKey`, `collapseId`, `sound`, `badge`, `androidNotificationId` and `rawPayload` when the push has them.
 - The foreground listener runs before a push shows while the app is open. Without `preventDefault`, the push shows as usual.
-- `addReceivedListener` runs when a push reaches the app in the background, including silent pushes, while the Flutter engine runs.
+- `addReceivedListener` runs when a push reaches the app in the background, including silent pushes, while the Flutter engine runs. OneSignal has no such listener.
 - `addPermissionObserver` runs when the display permission changes, including after a visit to Settings.
 
 ## In-app messages
@@ -341,21 +338,24 @@ Operators write in-app messages in the console (**Messages**, **In-app**). `init
 
 ```dart
 void setUpInAppMessages() {
-  Signalpost.InAppMessages.addTrigger('level', 6);
+  Signalpost.InAppMessages.addTrigger('level', '6');
   Signalpost.InAppMessages.addClickListener((event) {
-    if (event.action is DeepLinkAction) {
-      navigatorKey.currentState?.pushNamed(Uri.parse(event.url!).path);
+    final link = event.result.url;
+    if (link != null && !link.startsWith('http')) {
+      navigatorKey.currentState?.pushNamed(Uri.parse(link).path);
     }
   });
-  Signalpost.InAppMessages.addLifecycleListener(
-    InAppLifecycleListener(onDidDismiss: (message) => debugPrint('closed ${message.id}')),
+  Signalpost.InAppMessages.addDidDismissListener(
+    (event) => debugPrint('closed ${event.message.messageId}'),
   );
 }
 ```
 
 - A message shows when every one of its triggers holds: `app_open` at session start, `session_time` after that many seconds in the foreground, a custom trigger that you set with `addTrigger`, or a custom event that you fire with `Signalpost.Session.addOutcome`.
+- Trigger values are strings. A numeric comparison in the message, such as `level` greater than 5, reads the value as a number.
 - Triggers live in memory only. Set them again after a restart.
-- Set `Signalpost.InAppMessages.paused = true` to hold new messages back, such as during a checkout. Set it to `false` to check again.
+- Call `Signalpost.InAppMessages.paused(true)` to hold new messages back, such as during a checkout. Call `paused(false)` to check again. `arePaused()` returns the current value.
+- `event.result.actionId` is the button id, or `image` for a tap on the image. `event.result.closingMessage` is always true, because every click closes the message.
 - A deep link button gives its link to your click listener. With no click listener, the SDK hands the link to the system.
 
 [docs/in-app-messages.md](docs/in-app-messages.md) has the full rules: fetching and caching, trigger comparison, frequency, layouts, and button actions.
@@ -378,8 +378,8 @@ If nothing may leave the device before the user agrees, call `consentRequired(tr
 
 ```dart
 Future<void> startWithConsent() async {
-  Signalpost.consentRequired(true);
-  await Signalpost.initialize(appId: 'hrms', clientKey: 'pk_live_...', apiUrl: 'https://push-sdk.example.com');
+  await Signalpost.consentRequired(true);
+  await Signalpost.initialize('hrms', clientKey: 'pk_live_...');
 }
 
 // When the user agrees:
@@ -399,51 +399,64 @@ If your subscribers were imported from another provider, the first launch of the
 
 The server side of the move (export, dry run, cut-over, rollback) is in "Migrating from another provider" in the [runbook](https://github.com/getlicensed/signalpost/blob/main/docs/runbook.md#migrating-from-another-provider). Import the subscribers before you ship the app release with this SDK, and remove the OneSignal SDK in that same release.
 
-### Map OneSignal calls to Signalpost
+### Move an app's code
 
-The shape is the same: static namespaces, listeners and observers. Most calls keep their name.
+The public API mirrors `onesignal_flutter` 5.5.1 member for member: the same namespaces, method names, positional and named parameters, return types, listener and observer types, and event and state classes with the same fields. To move an app:
+
+1. In `pubspec.yaml`, replace `onesignal_flutter` with `signalpost_flutter` (see [Install](#install)).
+2. Replace `import 'package:onesignal_flutter/onesignal_flutter.dart';` with `import 'package:signalpost_flutter/signalpost_flutter.dart';`.
+3. Rename `OneSignal` to `Signalpost`, and the `OS` prefix of every type to `SP`: `OSLogLevel` becomes `SPLogLevel`, `OSNotificationClickEvent` becomes `SPNotificationClickEvent`, and `OSiOSSettings` becomes `SPiOSSettings`. Listener typedefs such as `OnNotificationClickListener` and the class `LiveActivitySetupOptions` keep their names. Do not rename `OSError` from `dart:io`.
+4. Add the client key to `initialize`: `Signalpost.initialize(appId, clientKey: 'pk_live_...')`.
+
+Members whose OneSignal name contains the brand are renamed:
 
 | OneSignal Flutter SDK | signalpost_flutter |
 | --- | --- |
-| `OneSignal.initialize(appId)` | `Signalpost.initialize(appId:, clientKey:, apiUrl:)` |
-| `OneSignal.Debug.setLogLevel(OSLogLevel.verbose)` | `Signalpost.Debug.setLogLevel(LogLevel.verbose)` |
-| `OneSignal.consentRequired(true)` / `consentGiven(true)` | `Signalpost.consentRequired(true)` / `consentGiven(true)` |
-| `OneSignal.login(id)` / `logout()` | `Signalpost.login(id)` / `logout()` |
-| `OneSignal.Notifications.requestPermission(true)` | `Signalpost.Notifications.requestPermission(fallbackToSettings: true)` |
-| `OneSignal.Notifications.permission` | `Signalpost.Notifications.permission` |
-| `OneSignal.Notifications.canRequest()` | `Signalpost.Notifications.canRequestPermission()` |
-| `OneSignal.Notifications.addPermissionObserver` | `Signalpost.Notifications.addPermissionObserver` |
-| `OneSignal.Notifications.addClickListener` | `Signalpost.Notifications.addClickListener` |
-| `OneSignal.Notifications.addForegroundWillDisplayListener` | `Signalpost.Notifications.addForegroundWillDisplayListener` |
-| `event.notification.display()` | `event.notification.display()` |
-| `OneSignal.Notifications.clearAll()` | `Signalpost.Notifications.clearAll()` |
-| `OneSignal.Notifications.removeNotification(id)` | `Signalpost.Notifications.removeNotification(id)` |
-| `OneSignal.Notifications.removeGroupedNotifications(group)` | `Signalpost.Notifications.removeGroupedNotifications(group)` |
-| `OneSignal.User.pushSubscription.id / token / optedIn` | `Signalpost.User.pushSubscription.id / token / optedIn` |
-| `OneSignal.User.pushSubscription.optIn()` / `optOut()` | same names |
-| `OneSignal.User.pushSubscription.addObserver` | same name |
-| `OneSignal.User.addTag` / `addTags` / `removeTag` / `removeTags` / `getTags` | same names |
-| `OneSignal.User.setLanguage` | `Signalpost.User.setLanguage` |
-| `OneSignal.User.getExternalId()` | `Signalpost.User.getExternalId()` |
-| `OneSignal.User.addObserver` | `Signalpost.User.addObserver` |
-| `OneSignal.Session.addOutcome` / `addUniqueOutcome` / `addOutcomeWithValue` | same names |
-| `event.result.url` (launch URL) | `event.result.url` (`signalpost_url` data key) |
-| `additionalData` | `additionalData` |
-| `OneSignal.User.getOnesignalId()` | `Signalpost.User.pushSubscription.id` |
-| Aliases, email and SMS subscriptions | Not available |
-| `OneSignal.LiveActivities`, `OneSignal.Location` | Not available yet |
+| `OneSignal.User.getOnesignalId()` | `Signalpost.User.getSignalpostId()`. Returns the Signalpost device id, the same as `pushSubscription.id`. |
+| `OSUserState.onesignalId` | `SPUserState.signalpostId`. The Signalpost device id. |
+| `OneSignalDebug`, `OneSignalUser`, `OneSignalPushSubscription`, `OneSignalNotifications`, `OneSignalSession`, `OneSignalLocation`, `OneSignalInAppMessages`, `OneSignalLiveActivities` | `SignalpostDebug`, `SignalpostUser`, and so on. Apps reach them only through `Signalpost.Debug`, `Signalpost.User` and the other namespaces. |
 
-Differences to know:
+These members keep their name and do something slightly different:
 
-- `initialize` takes the client key and your server URL as well as the app id.
+| Member | On Signalpost |
+| --- | --- |
+| `initialize(appId)` | Also needs `clientKey:`. `apiUrl:` defaults to the production server. |
+| `login(externalId)` | Also takes `userToken:` for [identity verification](#identity-verification). |
+| `loginWithJWT(externalId, jwt)` | Deprecated, as in OneSignal. Works, as `login(externalId, userToken: jwt)`. |
+| `User.pushSubscription.id` | The Signalpost device id. Send it to your backend where you sent the OneSignal player id. |
+| `User.trackEvent(name, properties)` | Records the custom event `name`, the same as `Session.addOutcome`. The name must match `^[a-z0-9_.-]{1,64}$`. Signalpost does not store `properties`; the SDK drops them and warns once. |
+| `Notifications.permissionNative()` | Returns the permission on Android too, not only `authorized` or `denied`. Never returns `ephemeral`. |
+| `SPNotificationClickEvent.preventDefault()` | Does nothing. Signalpost never opens a push's URL itself, so there is nothing to prevent. |
+| `SPNotification.notificationId` | Empty for a push from another sender. In a will-display event for such a push, an id the SDK makes up so `preventDefault` and `display` still work. |
+| `SPNotification.additionalData` | The push's custom `data` keys, without the reserved `signalpost_*` keys. |
+| `SPNotification.bigPicture` | The image URL on both platforms. `attachments` is always null. |
+| `templateId`, `templateName`, `relevanceScore`, `interruptionLevel`, `groupedNotifications`, `ledColor`, `fromProjectNumber`, `priority`, `backgroundImageLayout` on `SPNotification` | Always null. Signalpost does not send them. |
+| `InAppMessages.addTrigger(key, value)` | A numeric comparison in the message reads the value as a number. |
+| `SPInAppMessageClickResult.closingMessage` | Always true: every click closes the message. |
+
+These members exist so that code compiles, but Signalpost does not support the feature. Each does nothing and logs one warning at `warn` level the first time it is called:
+
+- `Debug.setAlertLevel`
+- `User.addAlias`, `User.addAliases`, `User.removeAlias`, `User.removeAliases`
+- `User.addEmail`, `User.removeEmail`, `User.addSms`, `User.removeSms`
+- `Location.requestPermission`, `Location.setShared`, `Location.isShared` (always false)
+- `LiveActivities.enterLiveActivity`, `exitLiveActivity`, `setupDefault`, `startDefault`, `setPushToStartToken`, `removePushToStartToken`
+
+These are Signalpost only, with no OneSignal equivalent: `Signalpost.updateUserToken`, `Signalpost.addUserTokenInvalidatedListener` and `removeUserTokenInvalidatedListener` for identity verification, and `Signalpost.Notifications.addReceivedListener` and `removeReceivedListener`.
+
+OneSignal's `lifecycleInit()` and `Notifications.onNotificationPermissionDidChange()` are public only so that its own plugin can call them, and have no Signalpost equivalent.
+
+Other differences to know:
+
 - Signalpost has no user record separate from the device. `login` sets the device's external user id, and the server finds a user's devices by that id.
+- Event and state classes are read-only. OneSignal's have settable fields.
 - Android shows buttons, large icons and group summaries built by the SDK only when the push is data-only (`android_delivery: sdk`). See "Android data-only delivery" in PAYLOAD.md.
 
 ## Troubleshooting
 
 | Symptom | Check |
 | --- | --- |
-| No device id after launch | Set `LogLevel.debug` and look for `Waiting: no push token yet`. On Android, `google-services.json` is missing or the Gradle plugin is not applied. On iOS, the Push Notifications capability is missing, or you run on a simulator older than iOS 16 or without Apple silicon. |
+| No device id after launch | Set `SPLogLevel.debug` and look for `Waiting: no push token yet`. On Android, `google-services.json` is missing or the Gradle plugin is not applied. On iOS, the Push Notifications capability is missing, or you run on a simulator older than iOS 16 or without Apple silicon. |
 | `client key rejected (401)` in the log | The key is wrong, revoked, or belongs to another app. Create a new client key in the console. |
 | Device registered but pushes never arrive | In the console, check the app's APNs key or Firebase credentials. iOS: a development build needs the APNs sandbox environment; TestFlight and App Store builds need production. |
 | Push arrives but no banner while the app is open | A foreground listener called `preventDefault()` and never called `display()`. |
@@ -454,8 +467,8 @@ Differences to know:
 | Grey square icon on Android | Set `com.signalpost.default_notification_icon` to a white-on-transparent drawable. |
 | A tap does nothing | Add a click listener. The SDK reports `event.result.url` but does not open it. |
 | Outcomes or sessions do not show in the console | The server may predate them; the log shows `server does not support ... (404)`. |
-| An in-app message never shows | Set `LogLevel.info`. Check that `paused` is false, every trigger holds (an `app_open` message shows only at session start, which needs 30 seconds in the background), and the message has not reached its frequency cap on this device. |
-| An in-app button does not open a deep link | A click listener is set, so the SDK leaves routing to it. Route `event.url` in the listener. |
+| An in-app message never shows | Set `SPLogLevel.info`. Check that `arePaused()` is false, every trigger holds (an `app_open` message shows only at session start, which needs 30 seconds in the background), and the message has not reached its frequency cap on this device. |
+| An in-app button does not open a deep link | A click listener is set, so the SDK leaves routing to it. Route `event.result.url` in the listener. |
 | Nothing is sent at all | `consentRequired(true)` is set and `consentGiven(true)` was never called. |
 | `adb devices` lists the phone as `unauthorized` | Unlock the phone and accept the **Allow USB debugging** prompt. If no prompt shows, unplug the cable and plug it in again. |
 | `adb devices` does not list the phone at all | The cable may carry charge only. Use a data cable, and check that **USB debugging** is on in **Developer options**. |
@@ -475,6 +488,7 @@ An SDK version works against an older server in most cases: an endpoint the serv
 | 0.3.0 | In-app messages, registration before a push token | Phase 3, migrations 0011 and 0012 | The server refuses a registration without a token (400), and in-app calls answer 404. Ship 0.3.0 or later only after the server has phase 3. |
 | any | Joining an imported device (`joined_import`) | Subscriber import, migrations 0013 and 0014 | The server never answers `joined_import`, so the SDK does not adopt the imported identity. |
 | 0.4.0 | `userToken` for identity verification | Identity verification, migration 0015 | The server ignores the `Authorization-User` header. The SDK works, and the token has no effect. |
+| 0.5.0 | A public API that mirrors `onesignal_flutter` 5.5.1 | No new server release | Same as 0.4.0. |
 
 The reverse also holds. Once an app is set to **Required** identity verification, builds with an SDK older than 0.4.0 can no longer log a user in.
 

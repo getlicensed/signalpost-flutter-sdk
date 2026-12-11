@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../defines.dart';
 import '../platform/platform.dart';
 
 /// Everything the SDK knows about this install, persisted as one JSON document.
@@ -203,18 +204,36 @@ class DeviceState {
   }
 }
 
-/// Snapshot of the push subscription, given to subscription observers.
-class PushSubscriptionState {
-  const PushSubscriptionState({this.id, this.token, required this.optedIn});
+typedef OnPushSubscriptionChangeObserver =
+    void Function(SPPushSubscriptionChangedState stateChanges);
 
-  /// The Signalpost device id.
+typedef OnUserChangeObserver = void Function(SPUserChangedState stateChanges);
+
+/// The push subscription of this device.
+class SPPushSubscriptionState {
+  SPPushSubscriptionState(Map<String, dynamic> json)
+    : id = json['id'] as String?,
+      token = json['token'] as String?,
+      optedIn = json['optedIn'] as bool? ?? false;
+
+  /// The Signalpost device id, once the server has registered this device.
   final String? id;
+
+  /// The APNs (iOS) or FCM (Android) push token.
   final String? token;
   final bool optedIn;
 
+  Map<String, dynamic> _json() => {
+    'id': id,
+    'token': token,
+    'optedIn': optedIn,
+  };
+
+  String jsonRepresentation() => prettyJson(_json());
+
   @override
   bool operator ==(Object other) =>
-      other is PushSubscriptionState &&
+      other is SPPushSubscriptionState &&
       other.id == id &&
       other.token == token &&
       other.optedIn == optedIn;
@@ -223,32 +242,49 @@ class PushSubscriptionState {
   int get hashCode => Object.hash(id, token, optedIn);
 
   @override
-  String toString() => 'PushSubscriptionState(id: $id, optedIn: $optedIn)';
+  String toString() => 'SPPushSubscriptionState(id: $id, optedIn: $optedIn)';
 }
 
-class PushSubscriptionChangedState {
-  const PushSubscriptionChangedState(this.previous, this.current);
-  final PushSubscriptionState previous;
-  final PushSubscriptionState current;
+/// Given to push subscription observers when the device id, token or opt-in changes.
+class SPPushSubscriptionChangedState {
+  SPPushSubscriptionChangedState(Map<String, dynamic> json)
+    : current = SPPushSubscriptionState(_map(json['current'])),
+      previous = SPPushSubscriptionState(_map(json['previous']));
+
+  final SPPushSubscriptionState current;
+  final SPPushSubscriptionState previous;
+
+  String jsonRepresentation() =>
+      prettyJson({'current': current._json(), 'previous': previous._json()});
 }
 
-/// Snapshot of the user, given to user observers.
-class UserState {
-  const UserState({this.externalId, this.deviceId});
+/// The user on this device.
+class SPUserState {
+  SPUserState(Map<String, dynamic> json)
+    : signalpostId = json['signalpostId'] as String?,
+      externalId = json['externalId'] as String?;
+
+  /// The Signalpost device id.
+  final String? signalpostId;
   final String? externalId;
-  final String? deviceId;
 
-  @override
-  bool operator ==(Object other) =>
-      other is UserState &&
-      other.externalId == externalId &&
-      other.deviceId == deviceId;
+  Map<String, dynamic> _json() => {
+    'signalpostId': signalpostId,
+    'externalId': externalId,
+  };
 
-  @override
-  int get hashCode => Object.hash(externalId, deviceId);
+  String jsonRepresentation() => prettyJson(_json());
 }
 
-class UserChangedState {
-  const UserChangedState(this.current);
-  final UserState current;
+/// Given to user observers when the external id or the Signalpost id changes.
+class SPUserChangedState {
+  SPUserChangedState(Map<String, dynamic> json)
+    : current = SPUserState(_map(json['current']));
+
+  final SPUserState current;
+
+  String jsonRepresentation() => prettyJson({'current': current._json()});
 }
+
+Map<String, dynamic> _map(Object? v) =>
+    v is Map ? v.cast<String, dynamic>() : const {};

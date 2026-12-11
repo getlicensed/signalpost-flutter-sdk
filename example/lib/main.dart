@@ -11,13 +11,13 @@ const _accent = Color(0xFF2A9D8F);
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final config = await TesterConfig.load();
-  Signalpost.Debug.setLogLevel(LogLevel.debug);
+  Signalpost.Debug.setLogLevel(SPLogLevel.debug);
   Signalpost.consentRequired(config.requireConsent);
   final log = EventLog();
   _listen(log);
   if (config.complete) {
     await Signalpost.initialize(
-      appId: config.appId,
+      config.appId,
       clientKey: config.clientKey,
       apiUrl: config.apiUrl,
     );
@@ -55,16 +55,21 @@ void _listen(EventLog log) {
   );
   Signalpost.InAppMessages.addClickListener(
     (e) => log.note(
-      'In-app click: ${e.message.name}, ${e.clickId}, url: ${e.url ?? 'none'}',
+      'In-app click: ${e.message.messageId}, ${e.result.actionId}, '
+      'url: ${e.result.url ?? 'none'}',
     ),
   );
-  Signalpost.InAppMessages.addLifecycleListener(
-    InAppLifecycleListener(
-      onWillDisplay: (m) => log.note('In-app will display: ${m.name}'),
-      onDidDisplay: (m) => log.note('In-app displayed: ${m.name}'),
-      onWillDismiss: (m) => log.note('In-app will dismiss: ${m.name}'),
-      onDidDismiss: (m) => log.note('In-app dismissed: ${m.name}'),
-    ),
+  Signalpost.InAppMessages.addWillDisplayListener(
+    (e) => log.note('In-app will display: ${e.message.messageId}'),
+  );
+  Signalpost.InAppMessages.addDidDisplayListener(
+    (e) => log.note('In-app displayed: ${e.message.messageId}'),
+  );
+  Signalpost.InAppMessages.addWillDismissListener(
+    (e) => log.note('In-app will dismiss: ${e.message.messageId}'),
+  );
+  Signalpost.InAppMessages.addDidDismissListener(
+    (e) => log.note('In-app dismissed: ${e.message.messageId}'),
   );
 }
 
@@ -124,15 +129,15 @@ class EventLog extends ChangeNotifier {
   final entries = <LogEntry>[];
   bool pauseForeground = false;
 
-  void add(String kind, SignalpostNotification n, {String? extra}) {
+  void add(String kind, SPNotification n, {String? extra}) {
     final lines = [
       if (n.title != null) 'Title: ${n.title}',
       if (n.body != null) 'Body: ${n.body}',
-      'Notification id: ${n.notificationId ?? 'none (other sender)'}',
+      'Notification id: ${n.notificationId.isEmpty ? 'none (other sender)' : n.notificationId}',
       if (n.launchUrl != null) 'Deep link: ${n.launchUrl}',
-      if (n.buttons.isNotEmpty)
-        'Buttons: ${n.buttons.map((b) => b.text).join(', ')}',
-      if (n.additionalData.isNotEmpty) 'Data: ${jsonEncode(n.additionalData)}',
+      if (n.buttons case final buttons?)
+        'Buttons: ${buttons.map((b) => b.text).join(', ')}',
+      if (n.additionalData case final data?) 'Data: ${jsonEncode(data)}',
       ?extra,
     ];
     _push(LogEntry(kind, lines.join('\n')));
@@ -267,11 +272,23 @@ class StatusPage extends StatefulWidget {
 }
 
 class _StatusPageState extends State<StatusPage> {
-  void _refresh(Object? _) => setState(() {});
+  SPNotificationPermission? _permission;
+  String? _externalId;
+
+  Future<void> _refresh(Object? _) async {
+    final permission = await Signalpost.Notifications.permissionNative();
+    final externalId = await Signalpost.User.getExternalId();
+    if (!mounted) return;
+    setState(() {
+      _permission = permission;
+      _externalId = externalId;
+    });
+  }
 
   @override
   void initState() {
     super.initState();
+    _refresh(null);
     Signalpost.User.pushSubscription.addObserver(_refresh);
     Signalpost.Notifications.addPermissionObserver(_refresh);
     Signalpost.User.addObserver(_refresh);
@@ -291,9 +308,9 @@ class _StatusPageState extends State<StatusPage> {
     final rows = <(String, String)>[
       ('Device id', sub.id ?? 'not registered yet'),
       ('Push token', sub.token ?? 'none yet'),
-      ('Permission', Signalpost.Notifications.permissionStatus.name),
-      ('Opted in', sub.optedIn ? 'yes' : 'no'),
-      ('External id', Signalpost.User.getExternalId() ?? 'none'),
+      ('Permission', _permission?.name ?? 'unknown'),
+      ('Opted in', sub.optedIn ?? false ? 'yes' : 'no'),
+      ('External id', _externalId ?? 'none'),
     ];
     return ListView(
       padding: const EdgeInsets.all(12),
@@ -384,7 +401,7 @@ class _ActionsPageState extends State<ActionsPage> {
             FilledButton(
               onPressed: () async {
                 final ok = await Signalpost.Notifications.requestPermission(
-                  fallbackToSettings: true,
+                  true,
                 );
                 if (context.mounted) {
                   _toast(
@@ -501,7 +518,7 @@ class _ActionsPageState extends State<ActionsPage> {
                   icon: const Icon(Icons.add_circle, color: _accent),
                   onPressed: () => _run(
                     'Tag added',
-                    () => Signalpost.User.addTag(
+                    () => Signalpost.User.addTagWithKey(
                       _tagKey.text.trim(),
                       _tagValue.text,
                     ),
@@ -603,7 +620,8 @@ class _InAppPageState extends State<InAppPage> {
   final _value = TextEditingController();
   final _event = TextEditingController(text: 'checkout_done');
 
-  Map<String, Object> get _triggers => Signalpost.InAppMessages.triggers;
+  final _triggers = <String, String>{};
+  bool _paused = false;
 
   void _change(String done, void Function() action) {
     action();
@@ -621,7 +639,7 @@ class _InAppPageState extends State<InAppPage> {
           children: [
             const Text(
               'Messages with a custom trigger compare its key with the value set here. '
-              'A value that reads as a number is sent as a number.',
+              'A numeric comparison reads the value as a number.',
             ),
             const SizedBox(height: 8),
             Row(
@@ -646,13 +664,10 @@ class _InAppPageState extends State<InAppPage> {
                     final key = _key.text.trim();
                     if (key.isEmpty) return;
                     final text = _value.text.trim();
-                    _change(
-                      'Trigger set',
-                      () => Signalpost.InAppMessages.addTrigger(
-                        key,
-                        num.tryParse(text) ?? text,
-                      ),
-                    );
+                    _change('Trigger set', () {
+                      _triggers[key] = text;
+                      Signalpost.InAppMessages.addTrigger(key, text);
+                    });
                   },
                 ),
               ],
@@ -662,22 +677,22 @@ class _InAppPageState extends State<InAppPage> {
                 contentPadding: EdgeInsets.zero,
                 dense: true,
                 title: Text(e.key),
-                subtitle: Text('${e.value} (${e.value.runtimeType})'),
+                subtitle: Text(e.value),
                 trailing: IconButton(
                   tooltip: 'Remove trigger',
                   icon: const Icon(Icons.delete_outline),
-                  onPressed: () => _change(
-                    'Trigger removed',
-                    () => Signalpost.InAppMessages.removeTrigger(e.key),
-                  ),
+                  onPressed: () => _change('Trigger removed', () {
+                    _triggers.remove(e.key);
+                    Signalpost.InAppMessages.removeTrigger(e.key);
+                  }),
                 ),
               ),
             if (_triggers.isNotEmpty)
               TextButton(
-                onPressed: () => _change(
-                  'Triggers cleared',
-                  Signalpost.InAppMessages.clearTriggers,
-                ),
+                onPressed: () => _change('Triggers cleared', () {
+                  _triggers.clear();
+                  Signalpost.InAppMessages.clearTriggers();
+                }),
                 child: const Text('Clear all triggers'),
               ),
           ],
@@ -714,9 +729,11 @@ class _InAppPageState extends State<InAppPage> {
               subtitle: const Text(
                 'No new message shows while paused. Turning it off checks again.',
               ),
-              value: Signalpost.InAppMessages.paused,
-              onChanged: (v) =>
-                  setState(() => Signalpost.InAppMessages.paused = v),
+              value: _paused,
+              onChanged: (v) {
+                setState(() => _paused = v);
+                Signalpost.InAppMessages.paused(v);
+              },
             ),
           ],
         ),
